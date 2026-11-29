@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,7 @@ from ..auth.google import GoogleIdentity, verify_google_token
 from ..auth.tokens import create_access_token, hash_refresh_token, new_refresh_token
 from ..config import get_settings
 from ..db import get_db
-from ..models import RefreshToken, User, utcnow
+from ..models import DeviceToken, RefreshToken, User, utcnow
 from ..ratelimit import limit
 from .schemas import TokenOut, UserOut
 
@@ -23,6 +23,10 @@ class GoogleLoginIn(BaseModel):
 
 class RefreshIn(BaseModel):
     refresh_token: str
+
+
+class LogoutIn(RefreshIn):
+    push_token: str | None = Field(default=None, max_length=4096)  # this phone's push token: stop messages to it
 
 
 def _aware(dt: datetime) -> datetime:
@@ -95,7 +99,7 @@ def refresh(body: RefreshIn, db: Session = Depends(get_db)) -> TokenOut:
 
 
 @router.post("/logout", status_code=204)
-def logout(body: RefreshIn, db: Session = Depends(get_db)) -> None:
+def logout(body: LogoutIn, db: Session = Depends(get_db)) -> None:
     token = db.scalar(select(RefreshToken).where(
         RefreshToken.token_hash == hash_refresh_token(body.refresh_token)))
     if token is not None and token.revoked_at is None:
@@ -103,4 +107,9 @@ def logout(body: RefreshIn, db: Session = Depends(get_db)) -> None:
         user = db.get(User, token.user_id)
         if user is not None:
             user.widget_tokens_revoked_before = utcnow()  # the home-screen widget must stop too
+        if body.push_token:  # a signed-out phone gets no messages; signing in again turns the token back on
+            device = db.scalar(select(DeviceToken).where(DeviceToken.token == body.push_token,
+                                                         DeviceToken.user_id == token.user_id))
+            if device is not None:
+                device.disabled_at = utcnow()
         db.commit()

@@ -424,3 +424,24 @@ def test_the_message_uses_the_profile_labelled_me_not_a_family_member(db):
     db.commit()
     from astrodaily.models import primary_profile
     assert primary_profile(db.get(User, u.id)).moon_sign == 9
+
+
+def test_logout_stops_messages_to_that_phone_and_signing_in_again_restores_them(client):
+    r = client.post("/v1/auth/google", json={"id_token": "good-alice"}).json()
+    h = {"Authorization": f"Bearer {r['access_token']}"}
+    assert client.patch("/v1/me", headers=h, json={"consent_version": "2026-11"}).status_code == 200
+    client.post("/v1/me/devices", headers=h, json={"token": TOKEN_A, "platform": "android"})
+    client.post("/v1/me/devices", headers=h, json={"token": "token-bbbbbbbbbbbbbbbbbbbbbbbb", "platform": "android"})
+
+    # Someone else's token or a missing one changes nothing; only this phone's token is switched off.
+    other = client.post("/v1/auth/google", json={"id_token": "good-bob"}).json()
+    client.post("/v1/auth/logout", json={"refresh_token": other["refresh_token"], "push_token": TOKEN_A})
+    assert client.post("/v1/auth/logout", json={"refresh_token": r["refresh_token"], "push_token": TOKEN_A}).status_code == 204
+    with client.session_factory() as db:
+        rows = {d.token: d.disabled_at for d in db.scalars(select(DeviceToken))}
+    assert rows[TOKEN_A] is not None and rows["token-bbbbbbbbbbbbbbbbbbbbbbbb"] is None
+
+    # Signing in again and registering the phone turns it back on.
+    r2 = client.post("/v1/auth/google", json={"id_token": "good-alice"}).json()
+    h2 = {"Authorization": f"Bearer {r2['access_token']}"}
+    assert client.post("/v1/me/devices", headers=h2, json={"token": TOKEN_A, "platform": "android"}).json()["active"] is True
