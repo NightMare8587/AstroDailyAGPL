@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from ..billing.service import is_premium
 from ..chat.context import day_location
 from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
@@ -35,6 +36,7 @@ class DailyTextOut(BaseModel):
     lang: Lang
     text: str
     status: str  # "draft" until the wording is reviewed
+    locked: bool = False  # a free account gets only the opening of the paragraph
     disclaimer: dict[str, str]
 
 
@@ -50,10 +52,11 @@ def daily_horoscope_text(date: date_type | None = None, lang: Lang = "en", user:
     if not today <= day <= today + timedelta(days=1):
         raise HTTPException(status_code=422, detail="The written horoscope is available for today and tomorrow.")
     try:
-        row = daily_text.get_or_build(db, user, profile, day, lang, client)
+        row = daily_text.get_or_build(db, user, profile, day, lang, client, allow_free=True)
     except daily_text.FreeLimitReached:
         raise HTTPException(status_code=402, detail="You have used your free written horoscopes.")
     except LlmError:
         raise HTTPException(status_code=503, detail="The horoscope is unavailable right now. Please try again shortly.")
-    return DailyTextOut(date=row.local_date, lang=row.lang, text=row.text, status=row.status,
-                        disclaimer=dict(DISCLAIMER))
+    locked = get_settings().daily_horoscope_requires_premium and not is_premium(user)
+    return DailyTextOut(date=row.local_date, lang=row.lang, text=daily_text.preview(row.text) if locked else row.text,
+                        status=row.status, locked=locked, disclaimer=dict(DISCLAIMER))

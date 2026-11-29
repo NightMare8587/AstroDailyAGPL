@@ -1,6 +1,7 @@
 """The written daily horoscope. Built by the model from the engine's facts the first time a person asks for a day,
 then saved, so it does not change that day and costs nothing on later opens."""
 import logging
+import re
 from datetime import date
 
 from sqlalchemy import func, select
@@ -39,12 +40,13 @@ def forget(db: Session, profile: BirthProfile) -> None:
 
 
 def get_or_build(db: Session, user: User, profile: BirthProfile, day: date, lang: str,
-                 client: LlmClient | None) -> DailyHoroscope:
+                 client: LlmClient | None, allow_free: bool = False) -> DailyHoroscope:
     """The saved horoscope, or a new one. Raises FreeLimitReached, or LlmError when the model is unavailable
     (nothing is saved then, so the next open simply tries again)."""
     s = get_settings()
     # The written paragraph is a paying feature (and costs a model call): nothing for a free account, saved or not.
-    if s.daily_horoscope_requires_premium and not is_premium(user):
+    # allow_free is for the app's preview, which shows a free account only the opening (see ``preview``).
+    if s.daily_horoscope_requires_premium and not is_premium(user) and not allow_free:
         raise FreeLimitReached
     found = saved(db, profile, day, lang)
     if found is not None:
@@ -77,3 +79,18 @@ def get_or_build(db: Session, user: User, profile: BirthProfile, day: date, lang
             raise
         return winner
     return row
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?।])\s+")
+
+
+def preview(text: str) -> str:
+    """The opening of the paragraph that a free account sees: the first two sentences (the first one when there are
+    only two), and for a single long sentence its first half. The rest is never sent."""
+    sentences = _SENTENCE_END.split(text.strip())
+    if len(sentences) >= 3:
+        return " ".join(sentences[:2])
+    if len(sentences) == 2:
+        return sentences[0]
+    words = text.split()
+    return " ".join(words[: max(1, len(words) // 2)]) + "…"

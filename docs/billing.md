@@ -4,7 +4,8 @@
 | Free | Paid (monthly 49 rupees, yearly 399 rupees, 7-day free trial) |
 |---|---|
 | Chart, planets, yogas | Good time and go-easy time windows |
-| Today's and tomorrow's score, area bars, suggestions | Written horoscope paragraph and the planet cards |
+| Today's and tomorrow's score, area bars, suggestions | The whole written horoscope paragraph and the other four planet cards |
+| The opening (two sentences) of the written horoscope; one planet card (Venus, relationships) in full | |
 | Calendar: past days, today and tomorrow | Calendar days after tomorrow |
 | Chat: 5 messages in a rolling 24 hours | Chat: 30 messages |
 | | Muhurta: the best days and times for a task (`402 premium_required` for a free account) |
@@ -12,8 +13,13 @@
 Prices are settings too: `PLAN_MONTHLY_PRICE_INR` (49), `PLAN_YEARLY_PRICE_INR` (399) and `PLAN_TRIAL_DAYS` (7; the app
 does not offer a trial for now). With Google Play the store's own price is what is charged. Limits are settings (`CHAT_FREE_DAILY_MESSAGE_LIMIT`, `FREE_CALENDAR_DAYS_AHEAD`, `DAILY_HOROSCOPE_REQUIRES_PREMIUM`), so
 they change without a release. Not gated yet: the love reading (a partner's chart does not exist yet).
-The paid parts are enforced on the server: a free account gets `402 premium_required` for a day after tomorrow, for the
-written horoscope and for the planet cards; the card, widget and daily push leave the time windows out; the month view
+The paid parts are enforced on the server: a free account gets `402 premium_required` for a day after tomorrow; the card,
+widget and daily push leave the time windows out (the app shows nothing in their place on Today). The written horoscope
+(`GET /v1/me/horoscope/text`) comes back with `locked: true` and only its first two sentences; the planet cards
+(`GET /v1/me/horoscope/planets`) come back with every card but only `relationships` has its words and score, the others are
+`locked: true` with empty text. The rest is never sent. The model still writes the full text and all five cards for a free
+account (one call each per day, saved), which is what a preview costs. The widget endpoints still need Premium for both.
+The month view
 returns later days as `locked: true` (score 0, tithi and festivals still shown, they are the same for everyone).
 
 ## API

@@ -232,27 +232,75 @@ def test_the_profile_card_route_has_the_same_limits(api, paywall):
     assert far.status_code == 402
 
 
-def test_written_horoscope_and_planet_cards_are_premium(api, paywall):
-    h = login(api)
-    profile(api, h)
-    assert api.get("/v1/me/horoscope/text", headers=h).status_code == 402
-    assert api.get("/v1/me/horoscope/planets", headers=h).status_code == 402
+LONG_TEXT = ("A steady morning helps you. Money talks stay calm today. Evening favours family. "
+             "Keep spending light. Rest well tonight.")
 
 
-def test_a_written_horoscope_saved_during_a_subscription_stays_hidden_after_it_ends(api, fake_store, paywall):
+def _with_llm(reply_text):
     from astrodaily.api.daily_text_routes import get_daily_llm_client
     from astrodaily.main import app
     from test_daily_text import FakeLlm
-    app.dependency_overrides[get_daily_llm_client] = lambda: FakeLlm()
+    app.dependency_overrides[get_daily_llm_client] = lambda: FakeLlm(reply_text)
+    return lambda: app.dependency_overrides.pop(get_daily_llm_client, None)
+
+
+def test_a_free_account_gets_only_the_opening_of_the_written_horoscope(api, fake_store, paywall):
+    undo = _with_llm(LONG_TEXT)
+    try:
+        h = login(api)
+        profile(api, h)
+        r = api.get("/v1/me/horoscope/text", headers=h)
+        assert r.status_code == 200 and r.json()["locked"] is True
+        assert r.json()["text"] == "A steady morning helps you. Money talks stay calm today."
+        assert "Evening" not in r.text  # the rest is never sent
+        buy(api, h)
+        full = api.get("/v1/me/horoscope/text", headers=h).json()
+        assert full["locked"] is False and full["text"] == LONG_TEXT
+    finally:
+        undo()
+
+
+def test_the_preview_of_a_short_text_never_gives_all_of_it():
+    from astrodaily.horoscope.daily_text import preview
+    assert preview("One. Two. Three.") == "One. Two."
+    assert preview("One. Two.") == "One."
+    assert preview("A single long sentence with quite a few words in it") != "A single long sentence with quite a few words in it"
+    assert preview("पहला वाक्य। दूसरा वाक्य। तीसरा वाक्य।") == "पहला वाक्य। दूसरा वाक्य।"
+
+
+def test_a_free_account_reads_one_planet_card_and_sees_the_others_locked(api, fake_store, paywall):
+    from test_planet_cards import reply
+    undo = _with_llm(reply())
+    try:
+        h = login(api)
+        profile(api, h)
+        r = api.get("/v1/me/horoscope/planets", headers=h)
+        assert r.status_code == 200
+        cards = {c["area"]: c for c in r.json()["cards"]}
+        assert len(cards) == 5
+        assert cards["relationships"]["locked"] is False and cards["relationships"]["message"]
+        for area, c in cards.items():
+            if area != "relationships":
+                assert c["locked"] is True and c["message"] == "" and c["headline"] == "" and c["meaning"] is None
+                assert c["planet"] and c["sign"]["number"] and c["score"] == 0
+        buy(api, h)
+        assert all(not c["locked"] and c["message"] for c in api.get("/v1/me/horoscope/planets", headers=h).json()["cards"])
+    finally:
+        undo()
+
+
+def test_a_written_horoscope_saved_during_a_subscription_shows_only_the_opening_after_it_ends(api, fake_store, paywall):
+    undo = _with_llm(LONG_TEXT)
     try:
         h = login(api)
         profile(api, h)
         buy(api, h)
-        assert api.get("/v1/me/horoscope/text", headers=h).status_code == 200
+        assert api.get("/v1/me/horoscope/text", headers=h).json()["text"] == LONG_TEXT
         api.post("/v1/me/subscription/fake/expire", headers=h)
-        assert api.get("/v1/me/horoscope/text", headers=h).status_code == 402
+        r = api.get("/v1/me/horoscope/text", headers=h)
+        assert r.status_code == 200 and r.json()["locked"] is True and "Evening" not in r.text
     finally:
-        app.dependency_overrides.pop(get_daily_llm_client, None)
+        undo()
 
 
 def test_month_for_a_free_account_locks_the_days_after_tomorrow(api, paywall):
