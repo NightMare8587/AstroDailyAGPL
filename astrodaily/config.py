@@ -1,6 +1,7 @@
 """Backend configuration, read from environment variables (see .env.example)."""
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
@@ -43,6 +44,11 @@ class Settings(BaseSettings):
 
     # Subscriptions. "none": purchases are refused; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"
+    # What the plans cost, in rupees (PLAN_MONTHLY_PRICE_INR, PLAN_YEARLY_PRICE_INR, PLAN_TRIAL_DAYS). With Google Play the
+    # store's own price is what is charged; these are what the app shows and what was agreed.
+    plan_monthly_price_inr: int = Field(49, ge=1)
+    plan_yearly_price_inr: int = Field(399, ge=1)
+    plan_trial_days: int = Field(7, ge=0)
     # What a person without a subscription gets.
     chat_free_daily_message_limit: int = 5    # user messages per rolling 24 hours; paying users get chat_daily_message_limit
     free_calendar_days_ahead: int = 1         # days after today a free account can open (1 = today and tomorrow)

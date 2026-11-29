@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
 from ..config import get_settings
-from .plans import PLANS
+from .plans import get_plans
 
 
 class BillingNotConfigured(Exception):
@@ -43,7 +43,7 @@ class FakeVerifier:
         parts = purchase_token.split(":", 3)
         if len(parts) != 4 or parts[0] != "fake" or parts[1] != product_id or parts[2] not in self.STATES:
             raise InvalidPurchase("not a fake-store purchase for this plan")
-        plan = PLANS[product_id]
+        plan = get_plans()[product_id]
         days = plan.trial_days if parts[2] == "trial" else plan.period_days
         return PurchaseInfo(product_id, now + timedelta(days=days), True, parts[2] == "trial")
 

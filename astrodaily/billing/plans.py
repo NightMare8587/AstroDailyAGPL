@@ -2,6 +2,8 @@
 (localised) price is shown, and these stay the record of what was agreed."""
 from dataclasses import dataclass
 
+from ..config import get_settings
+
 
 @dataclass(frozen=True)
 class Plan:
@@ -11,7 +13,10 @@ class Plan:
     trial_days: int
 
 
-PLANS: dict[str, Plan] = {
-    "monthly": Plan("monthly", 30, 49, 7),
-    "yearly": Plan("yearly", 365, 399, 7),
-}
+def get_plans() -> dict[str, Plan]:
+    """The plans on sale, with the prices from the settings (so a price change is an environment variable)."""
+    s = get_settings()
+    return {
+        "monthly": Plan("monthly", 30, s.plan_monthly_price_inr, s.plan_trial_days),
+        "yearly": Plan("yearly", 365, s.plan_yearly_price_inr, s.plan_trial_days),
+    }

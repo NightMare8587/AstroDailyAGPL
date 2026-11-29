@@ -54,6 +54,15 @@ def test_plans_are_public_and_say_which_store_is_on(api):
     assert {p["id"]: (p["price_inr"], p["trial_days"]) for p in r.json()["plans"]} == {"monthly": (49, 7), "yearly": (399, 7)}
 
 
+def test_the_prices_and_trial_days_are_settings(api, monkeypatch):
+    monkeypatch.setenv("PLAN_MONTHLY_PRICE_INR", "59")
+    monkeypatch.setenv("PLAN_YEARLY_PRICE_INR", "499")
+    monkeypatch.setenv("PLAN_TRIAL_DAYS", "0")
+    get_settings.cache_clear()
+    plans = {p["id"]: (p["price_inr"], p["trial_days"]) for p in api.get("/v1/plans").json()["plans"]}
+    assert plans == {"monthly": (59, 0), "yearly": (499, 0)}
+
+
 def test_nothing_can_be_bought_without_a_store(api):
     h = login(api)
     assert buy(api, h).status_code == 503

@@ -9,7 +9,8 @@
 | Chat: 5 messages in a rolling 24 hours | Chat: 30 messages |
 | | Muhurta: the best days and times for a task (`402 premium_required` for a free account) |
 
-Limits are settings (`CHAT_FREE_DAILY_MESSAGE_LIMIT`, `FREE_CALENDAR_DAYS_AHEAD`, `DAILY_HOROSCOPE_REQUIRES_PREMIUM`), so
+Prices are settings too: `PLAN_MONTHLY_PRICE_INR` (49), `PLAN_YEARLY_PRICE_INR` (399) and `PLAN_TRIAL_DAYS` (7; the app
+does not offer a trial for now). With Google Play the store's own price is what is charged. Limits are settings (`CHAT_FREE_DAILY_MESSAGE_LIMIT`, `FREE_CALENDAR_DAYS_AHEAD`, `DAILY_HOROSCOPE_REQUIRES_PREMIUM`), so
 they change without a release. Not gated yet: the love reading (a partner's chart does not exist yet).
 The paid parts are enforced on the server: a free account gets `402 premium_required` for a day after tomorrow, for the
 written horoscope and for the planet cards; the card, widget and daily push leave the time windows out; the month view

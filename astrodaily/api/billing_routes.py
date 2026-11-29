@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..billing import service
-from ..billing.plans import PLANS
+from ..billing.plans import get_plans
 from ..billing.verify import BillingNotConfigured, InvalidPurchase, get_verifier, utc_now
 from ..config import get_settings
 from ..db import get_db
@@ -57,7 +57,7 @@ def subscription_out(user: User) -> SubscriptionOut:
 def plans() -> PlansOut:
     return PlansOut(provider=get_settings().billing_provider,
                     plans=[PlanOut(id=p.id, period_days=p.period_days, price_inr=p.price_inr, trial_days=p.trial_days)
-                           for p in PLANS.values()])
+                           for p in get_plans().values()])
 
 
 @router.get("/v1/me/subscription", response_model=SubscriptionOut)
