@@ -13,7 +13,8 @@ from ..config import get_settings
 
 router = APIRouter(prefix="/legal", tags=["legal"], include_in_schema=False)
 
-LAST_UPDATED = "28 November 2026"
+SUPPORT_EMAIL = "support@astrodaily.co.in"  # the address on the website; LEGAL_CONTACT_EMAIL overrides it
+LAST_UPDATED = "29 November 2026"
 
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -44,7 +45,7 @@ a {{ color: #8FB4FF; }}
 
 _TERMS = """
 <h2>What AstroDaily is</h2>
-<p>AstroDaily gives you a daily Vedic horoscope, good and avoid times for the day, a birth chart, and an AI guide you can ask questions. It is made for reflection and interest.</p>
+<p>AstroDaily gives you a daily Vedic horoscope, good and avoid times for the day, a birth chart, calming sounds, and an AI guide you can ask questions. It is made for reflection and interest.</p>
 
 <h2>It is not advice</h2>
 <ul>
@@ -61,14 +62,25 @@ _TERMS = """
 <li>You can delete your account at any time from the Me tab. This removes your account and everything in it, with no recovery.</li>
 </ul>
 
+<h2>Premium</h2>
+<ul>
+<li>Premium is a subscription sold through Google Play, monthly or yearly. The price you see in Google Play is the price you pay.</li>
+<li>It renews until you cancel it in Google Play. Cancelling stops the next renewal and keeps your access until the end of the period you paid for.</li>
+<li>Refunds follow Google Play's rules.</li>
+</ul>
+
 <h2>Your content</h2>
-<p>The details and messages you enter remain yours. We use them only to run the app for you, as described in the Privacy Policy.</p>
+<p>The details and messages you enter remain yours. We use them only to run the app for you, as described in the <a href="/legal/privacy">Privacy Policy</a>.</p>
+
+<h2>Sounds</h2>
+<p>Some recordings in the sound library are shared by their authors under Creative Commons licences. The credit for each one is shown in the app next to the sound.</p>
 
 <h2>The service</h2>
 <p>We try to keep AstroDaily available and accurate, but we do not promise it will always work or be error free. We may change or stop features. We may suspend an account that breaks these terms.</p>
 
 <h2>Changes</h2>
 <p>If these terms change in a way that matters, the app will tell you and ask you to agree again.</p>
+
 {contact}
 """
 
@@ -81,24 +93,26 @@ _PRIVACY = """
 <li><b>Chat:</b> the messages you send the guide and its replies, so a conversation can continue.</li>
 <li><b>Feedback:</b> thumbs up or down on a day's card, and whether it felt accurate.</li>
 <li><b>Reminders:</b> if you turn on daily reminders, your reminder time and your phone's notification token.</li>
+<li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase token. Google Play takes the payment; we never see or hold your card details.</li>
 <li><b>Consent:</b> which version of these terms you agreed to, and when.</li>
 </ul>
-<p>We do not store your IP address (it is used briefly in memory to limit abuse), and we hold no payment data.</p>
+<p>We do not store your IP address (it is used briefly in memory to limit abuse).</p>
 
 <h2>Why</h2>
-<p>To sign you in, work out your Moon sign and chart, write your daily card, send reminders you asked for, answer your chat questions, and improve the rules and wording.</p>
+<p>To sign you in, work out your Moon sign and chart, write your daily card, send reminders you asked for, answer your chat questions, give you the Premium features you paid for, and improve the rules and wording.</p>
 
 <h2>Who else sees it</h2>
 <ul>
 <li><b>Nobody else sees your birth details.</b> We do not sell your data and we show no ads.</li>
-<li><b>Google</b> handles sign-in. It also runs the AI model (Gemini) that writes chat answers. Your chat message and the recent conversation go to Gemini, together with a short summary of your day and chart (Moon sign, birth star, ascendant, current period, today's score and times, and your city). We do <b>not</b> send your name, email, birth date, birth time or coordinates.</li>
+<li><b>Google</b> handles sign-in and payments (Google Play). It also runs the AI model (Gemini) that writes chat answers. Your chat message and the recent conversation go to Gemini, together with a short summary of your day and chart (Moon sign, birth star, ascendant, current period, today's score and times, and your city). We do <b>not</b> send your name, email, birth date, birth time or coordinates.</li>
 <li><b>Google (Firebase)</b> delivers push notifications if you turn them on.</li>
 <li><b>Railway</b> hosts our servers and database. Data may be stored outside India.</li>
+<li><b>GitHub</b> hosts the sound files. When a sound loads, GitHub can see your device's IP address, as with any web file.</li>
 <li>Messages about self-harm are never sent to the model. They get a fixed reply with the Tele-MANAS helpline.</li>
 </ul>
 
 <h2>How long we keep it</h2>
-<p>Until you delete it. You can delete a birth profile, a chat, or your whole account at any time from the app. Deleting the account removes everything above, with no recovery. We do not yet delete inactive accounts automatically.</p>
+<p>Until you delete it. You can delete a birth profile, a chat, or your whole account at any time from the app. Deleting the account removes everything above, with no recovery. We do not yet delete inactive accounts automatically. See <a href="https://astrodaily.co.in/delete-account.html">how to delete your account</a>.</p>
 
 <h2>Your choices</h2>
 <ul>
@@ -112,14 +126,13 @@ _PRIVACY = """
 
 <h2>Children</h2>
 <p>AstroDaily is not designed for children.</p>
+
 {contact}
 """
 
 
 def _contact_block() -> str:
-    email = get_settings().legal_contact_email
-    if not email:
-        return ""
+    email = get_settings().legal_contact_email or SUPPORT_EMAIL
     return f"<h2>Questions or complaints</h2>\n<p>Write to <a href=\"mailto:{escape(email)}\">{escape(email)}</a>.</p>"
 
 

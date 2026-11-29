@@ -26,8 +26,8 @@ def test_terms_say_it_is_not_advice_and_the_guide_is_an_ai(client):
     assert "14416" in t
 
 
-def test_contact_block_only_when_an_address_is_configured(client, monkeypatch):
-    assert "Questions or complaints" not in client.get("/legal/privacy").text
+def test_contact_block_defaults_to_the_support_address_and_can_be_overridden(client, monkeypatch):
+    assert 'mailto:support@astrodaily.co.in' in client.get("/legal/privacy").text
     monkeypatch.setenv("LEGAL_CONTACT_EMAIL", "help@example.com")
     get_settings.cache_clear()
     try:
@@ -39,6 +39,15 @@ def test_contact_block_only_when_an_address_is_configured(client, monkeypatch):
     finally:
         monkeypatch.delenv("LEGAL_CONTACT_EMAIL")
         get_settings.cache_clear()
+
+
+def test_pages_match_the_website(client):
+    terms = client.get("/legal/terms").text
+    assert "<h2>Premium</h2>" in terms and "Refunds follow Google Play" in terms
+    assert "Creative Commons" in terms
+    privacy = client.get("/legal/privacy").text
+    assert "Subscription:" in privacy and "GitHub" in privacy
+    assert 'href="/legal/privacy"' in terms and 'href="https://astrodaily.co.in/delete-account.html"' in privacy
 
 
 def test_pages_are_not_in_the_api_docs(client):
