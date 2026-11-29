@@ -11,6 +11,7 @@ from .api.love_routes import router as love_router
 from .api.muhurta_routes import router as muhurta_router
 from .api.match_routes import router as match_router
 from .api.planet_card_routes import router as planet_card_router
+from .api.sky_routes import router as sky_router
 from .api.sound_routes import router as sound_router
 from .api.google_billing_routes import router as google_billing_router
 from .api.widget_routes import card_router as widget_card_router, token_router as widget_token_router
@@ -59,3 +60,4 @@ app.include_router(horoscope_me_router)
 app.include_router(sound_router)
 app.include_router(google_billing_router)
 app.include_router(admin_router)
+app.include_router(sky_router)
