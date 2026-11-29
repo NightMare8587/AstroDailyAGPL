@@ -8,7 +8,7 @@ from test_daily_text import login
 
 
 def track(slug, premium, **kw):
-    base = dict(slug=slug, scene="calm", title_en=slug.title(), title_hi="हिन्दी", url=f"https://audio.example/{slug}.mp3", premium=premium,
+    base = dict(slug=slug, scene="calm", art="nature", title_en=slug.title(), title_hi="हिन्दी", url=f"https://audio.example/{slug}.mp3", premium=premium,
                 licence="CC0", source_url="https://freesound.org/x", credit=None, sort=0, status="live")
     base.update(kw)
     return SoundTrack(**base)
@@ -33,6 +33,7 @@ def test_a_free_account_gets_the_free_track_and_no_address_for_premium_ones(libr
     assert t["Ocean"]["premium"] is True and t["Ocean"]["locked"] is True and t["Ocean"]["url"] is None
     assert "ocean.mp3" not in r.text
     assert t["Ocean"]["title"]["hi"] == "हिन्दी"
+    assert t["Rain"]["art"] == "nature"
 
 
 def test_a_paying_account_gets_every_address_and_the_credit(library, paywall):  # noqa: F811
@@ -58,7 +59,7 @@ def test_sounds_need_a_signed_in_account(library):
     assert library.get("/v1/sounds").status_code in (401, 403)
 
 
-GOOD = dict(slug="rain", scene="calm", title_en="Rain", title_hi="बारिश", url="https://a.example/r.mp3", premium=False,
+GOOD = dict(slug="rain", scene="calm", art="nature", title_en="Rain", title_hi="बारिश", url="https://a.example/r.mp3", premium=False,
             licence="CC0", source_url="https://freesound.org/s/1")
 
 
@@ -68,6 +69,11 @@ def test_import_accepts_only_licences_a_paid_app_may_use():
     assert any("not allowed" in p for p in import_sounds.check([{**GOOD, "licence": "free for personal use"}]))
     assert any("needs a credit" in p for p in import_sounds.check([{**GOOD, "licence": "CC-BY-4.0"}]))
     assert import_sounds.check([{**GOOD, "licence": "CC-BY-4.0", "credit": "x by y"}]) == []
+
+
+def test_import_checks_the_picture_type():
+    assert import_sounds.check([{**GOOD, "art": "fire"}]) == []
+    assert any("art" in p for p in import_sounds.check([{**GOOD, "art": "volcano"}]))
 
 
 def test_import_rejects_bad_rows():

@@ -3,7 +3,7 @@
     python -m astrodaily.tools.import_sounds <file.json> [--check]
 
 The file is a JSON list of {"slug", "scene", "title_en", "title_hi", "url", "premium", "licence", "source_url",
-"credit"(optional), "sort"(optional)}. Only licences that allow use in a paid app are accepted, and a CC-BY
+"art"(optional, default nature), "credit"(optional), "sort"(optional)}. Only licences that allow use in a paid app are accepted, and a CC-BY
 track must carry its credit line. Nothing is written if any row fails. Tracks missing from the file are marked
 ``retired`` (not deleted).
 """
@@ -20,6 +20,7 @@ from ..db import normalize_database_url
 from ..models import SoundTrack
 
 SCENES = {"sleep", "focus", "calm"}
+ARTS = {"rain", "ocean", "forest", "fire", "nature"}  # the pictures the app can draw
 # CC BY-NC, CC BY-ND and any custom "free for personal use" licence are not allowed in a paid app.
 LICENCES = {"CC0", "CC-BY-3.0", "CC-BY-4.0", "commissioned", "licensed"}
 NEEDS_CREDIT = {"CC-BY-3.0", "CC-BY-4.0"}
@@ -43,6 +44,8 @@ def check(rows: list) -> list[str]:
         seen.add(r["slug"])
         if r["scene"] not in SCENES:
             problems.append(f"{where}: scene must be one of {sorted(SCENES)}")
+        if r.get("art", "nature") not in ARTS:
+            problems.append(f"{where}: art must be one of {sorted(ARTS)}")
         if r["licence"] not in LICENCES:
             problems.append(f"{where}: licence {r['licence']!r} is not allowed (use one of {sorted(LICENCES)})")
         if r["licence"] in NEEDS_CREDIT and not r.get("credit"):
@@ -58,7 +61,7 @@ def upsert(session: Session, rows: list[dict]) -> dict[str, int]:
     existing = {t.slug: t for t in session.scalars(select(SoundTrack))}
     added = updated = retired = 0
     for r in rows:
-        fields = dict(scene=r["scene"], title_en=r["title_en"], title_hi=r["title_hi"], url=r["url"], premium=r["premium"],
+        fields = dict(scene=r["scene"], art=r.get("art", "nature"), title_en=r["title_en"], title_hi=r["title_hi"], url=r["url"], premium=r["premium"],
                       licence=r["licence"], source_url=r["source_url"], credit=r.get("credit"), sort=r.get("sort", 0), status="live")
         t = existing.get(r["slug"])
         if t is None:

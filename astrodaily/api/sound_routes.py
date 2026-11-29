@@ -23,6 +23,7 @@ class Title(BaseModel):
 class TrackOut(BaseModel):
     id: int
     scene: Literal["sleep", "focus", "calm"]
+    art: Literal["rain", "ocean", "forest", "fire", "nature"]
     title: Title
     premium: bool
     locked: bool
@@ -41,6 +42,6 @@ def sounds(user: User = Depends(get_current_user), db: Session = Depends(get_db)
     out = []
     for r in rows:
         locked = r.premium and paywall
-        out.append(TrackOut(id=r.id, scene=r.scene, title=Title(en=r.title_en, hi=r.title_hi), premium=r.premium,
+        out.append(TrackOut(id=r.id, scene=r.scene, art=r.art, title=Title(en=r.title_en, hi=r.title_hi), premium=r.premium,
                             locked=locked, url=None if locked else r.url, credit=r.credit))
     return SoundsOut(tracks=out)

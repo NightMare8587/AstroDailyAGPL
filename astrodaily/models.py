@@ -213,6 +213,7 @@ class SoundTrack(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     slug: Mapped[str] = mapped_column(String(64), unique=True)
     scene: Mapped[str] = mapped_column(String(8))  # sleep, focus, calm
+    art: Mapped[str] = mapped_column(String(8), default="nature")  # the picture the app draws: rain, ocean, forest, fire, nature
     title_en: Mapped[str] = mapped_column(String(80))
     title_hi: Mapped[str] = mapped_column(String(80))
     url: Mapped[str] = mapped_column(String(512))
