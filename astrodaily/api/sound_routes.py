@@ -38,7 +38,7 @@ class SoundsOut(BaseModel):
 @router.get("/v1/sounds", response_model=SoundsOut)
 def sounds(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SoundsOut:
     paywall = get_settings().daily_horoscope_requires_premium and not is_premium(user)
-    rows = db.scalars(select(SoundTrack).where(SoundTrack.status == "live").order_by(SoundTrack.scene, SoundTrack.sort, SoundTrack.id))
+    rows = db.scalars(select(SoundTrack).where(SoundTrack.status == "live").order_by(SoundTrack.sort, SoundTrack.id))
     out = []
     for r in rows:
         locked = r.premium and paywall

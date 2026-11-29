@@ -3,7 +3,7 @@
 Three scenes in the app (Sleep, Focus, Calm). Each plays a noise the app makes itself, plus tracks from this library.
 
 ## How it works
-- Table `sound_tracks` (migrations 0021, 0022). `GET /v1/sounds` lists live tracks for the signed-in account.
+- Table `sound_tracks` (migrations 0021, 0022). `GET /v1/sounds` lists live tracks for the signed-in account, in `sort` order (the home screen shows them in that order).
 - A premium track is `locked` for a free account (when the paywall is on) and its `url` is **not sent**. The file itself sits at a public address, so an address that leaks can still be played; keep premium files at unguessable names.
 - Tracks are loaded with `python -m astrodaily.tools.import_sounds <file.json>` (`--check` to validate only). Tracks removed from the file are marked `retired`.
 - On Railway the start command loads the library from `SOUNDS_IMPORT_URL` (the raw address of `audio/sounds-import.json` on `main`) after the migrations. To add a track: put the file under `audio/`, add its row to `audio/sounds-import.json` and its licence record to `audio/tracks.json`, push. A failed import is only logged; the API still starts.
