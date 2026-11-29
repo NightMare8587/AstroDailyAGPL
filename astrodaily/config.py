@@ -39,6 +39,8 @@ class Settings(BaseSettings):
     # Push notifications (Firebase Cloud Messaging). The service-account JSON, as one string. Without it the
     # dispatcher only logs what it would send.
     fcm_service_account_json: str | None = None
+    # Secret for the hand-written push endpoint (POST /v1/admin/push). Unset: the endpoint does not exist.
+    admin_api_key: str | None = None
     # Longest a daily message may be late (cron down, restarts) before the day is skipped, in minutes.
     notify_max_late_minutes: int = 180
 

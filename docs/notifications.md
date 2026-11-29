@@ -31,6 +31,19 @@ changing sign, and Mars, Mercury, Jupiter, Venus and Saturn turning retrograde o
 from the person's Moon sign; it gives no reading. Needs a birth profile (a Moon sign) and an active device.
 Draft: which planets to include, and the 09:00 time, are choices for the product owner.
 
+## Hand-written messages (testing and announcements)
+`POST /v1/admin/push` with the header `X-Admin-Key: <ADMIN_API_KEY>`. The endpoint does not exist (404) until `ADMIN_API_KEY` is set on the server.
+
+```
+curl -X POST https://<backend>/v1/admin/push -H "X-Admin-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"title": "Hello", "body": "A test", "click_action": "sounds", "email": "me@example.com"}'
+```
+- Target (exactly one): `email` (every active phone of that account), `token` (one FCM token) or `everyone: true` with `confirm_everyone: true`.
+- `click_action` (optional): `today`, `chart`, `ask`, `sounds`, `me` or `premium`. A tap opens that screen; without it a tap opens the app as it was. The app needs build 1.0.0+2 or later for this.
+- `dry_run: true` counts the phones and sends nothing. The answer says `sender: "fcm"` (really sent) or `"log"` (no credentials: nothing went out).
+- Title up to 100 characters, body up to 500. The payload is `type: custom` and the `click_action`.
+- The same thing as a script, from inside the service: `python -m astrodaily.tools.send_push --title ... --body ... --click-action sounds --email me@example.com [--dry-run]`.
+
 ## Privacy
 Lock screens are public: the message holds one suggestion line and a time window, no name, no birth details. The
 data payload is only `type`, `date`, `score`. The log keeps no message text.

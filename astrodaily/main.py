@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
 from . import __version__
+from .api.admin_routes import router as admin_router
 from .api.auth_routes import router as auth_router
 from .api.billing_routes import router as billing_router
 from .api.chat_routes import router as chat_router
@@ -57,3 +58,4 @@ app.include_router(widget_card_router)
 app.include_router(horoscope_me_router)
 app.include_router(sound_router)
 app.include_router(google_billing_router)
+app.include_router(admin_router)
