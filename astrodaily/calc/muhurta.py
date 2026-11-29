@@ -130,16 +130,16 @@ class Slot:
     night: bool
 
 
-# The 15 muhurtas of the day, from sunrise: (English, Devanagari, auspicious, weekdays on which it is not, Sunday = 0).
-# Draft: the common modern list (Wikipedia and the ISKCON astro tables). Drik Panchang's list differs in six names
-# (Uraga, Ambu, Brahma, Indra, Indragni, Daitya), and the Atharvaveda-Jyotisha list is different again.
-DAY_MUHURTAS: tuple[tuple[str, str, bool, frozenset[int]], ...] = (
-    ("Rudra", "रुद्र", False, frozenset()), ("Ahi", "आहि", False, frozenset()), ("Mitra", "मित्र", True, frozenset()),
-    ("Pitru", "पितृ", False, frozenset()), ("Vasu", "वसु", True, frozenset()), ("Varaha", "वाराह", True, frozenset()),
-    ("Vishvedeva", "विश्वेदेवा", True, frozenset()), ("Vidhi", "विधि", True, frozenset({1, 5})),
-    ("Satamukhi", "सतमुखी", True, frozenset()), ("Puruhuta", "पुरुहूत", False, frozenset()),
-    ("Vahini", "वाहिनी", False, frozenset()), ("Naktancara", "नक्तनकरा", False, frozenset()),
-    ("Varuna", "वरुण", True, frozenset()), ("Aryaman", "अर्यमन्", True, frozenset({0})), ("Bhaga", "भग", False, frozenset()),
+# The 15 muhurtas of the day, from sunrise: (English, Devanagari, auspicious). This is Drik Panchang's list, from its
+# "Do Ghati Muhurat" page (read 2026-11-29), with its spellings and its auspicious and inauspicious marks. It states no
+# weekday exceptions. Other sources differ (Wikipedia and ISKCON have Ahi, Pitru, Varaha, Satamukhi, Puruhuta, Vahini and
+# Naktancara, and Vidhi and Aryaman as poor on some weekdays; the Atharvaveda-Jyotisha list is different again).
+DAY_MUHURTAS: tuple[tuple[str, str, bool], ...] = (
+    ("Rudra", "रुद्र", False), ("Uraga", "उरग", False), ("Mitra", "मित्र", True),
+    ("Pitara", "पितर", False), ("Vasu", "वसु", True), ("Ambu", "अम्बु", True),
+    ("Vishwedeva", "विश्वेदेव", True), ("Vidhi", "विधि", True), ("Brahma", "ब्रह्मा", True),
+    ("Indra", "इन्द्र", True), ("Indragni", "इन्द्राग्नी", False), ("Daitya", "दैत्य", False),
+    ("Varuna", "वरुण", True), ("Aryama", "अर्यमा", True), ("Bhaga", "भग", False),
 )
 
 
@@ -355,8 +355,8 @@ def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str, di
     length = (sunset - pan["sunrise"]) / 15
     muhurtas = [
         DayMuhurta(i + 1, en, hi, pan["sunrise"] + length * i, pan["sunrise"] + length * (i + 1),
-                   "good" if good and vara not in off else "bad")
-        for i, (en, hi, good, off) in enumerate(DAY_MUHURTAS)
+                   "good" if good else "bad")
+        for i, (en, hi, good) in enumerate(DAY_MUHURTAS)
     ]
     t = pan["tithi"]
     return DayDetail(

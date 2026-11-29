@@ -240,11 +240,11 @@ def test_day_detail_has_the_panchang_pieces_and_the_task_verdict(api, fake_store
     assert [s["key"] for s in d["spans"]] == ["rahu_kaal", "yamaganda", "gulika_kaal", "abhijit"]
     assert d["task"]["rating"] == "best" and d["task"]["windows"]
     m = d["muhurtas"]
-    assert [x["number"] for x in m] == list(range(1, 16)) and m[0]["name"]["en"] == "Rudra" and m[5]["name"]["en"] == "Varaha"
+    assert [x["number"] for x in m] == list(range(1, 16)) and m[0]["name"]["en"] == "Rudra" and m[5]["name"]["en"] == "Ambu"
     from datetime import datetime as dt
     close = lambda a, b: abs((dt.fromisoformat(a) - dt.fromisoformat(b)).total_seconds()) < 1
     assert close(m[0]["start"], d["sunrise"]) and close(m[-1]["end"], d["sunset"])  # the daytime is split into 15 parts
-    assert m[7]["name"]["en"] == "Vidhi" and m[7]["nature"] == "bad"  # 4 December 2026 is a Friday
+    assert m[7]["name"]["en"] == "Vidhi" and m[7]["nature"] == "good"  # Drik states no weekday exception (4 Dec 2026 is a Friday)
     assert m[2]["nature"] == "good" and m[0]["nature"] == "bad"
 
 
@@ -260,14 +260,17 @@ def test_abhijit_is_not_shown_on_wednesday():
     assert "abhijit" in keys(date(2026, 12, 3))
 
 
-def test_the_15_muhurtas_cover_the_daytime_and_follow_the_weekday_exceptions():
+def test_the_15_muhurtas_are_drik_panchangs_list_and_cover_the_daytime():
     from astrodaily.calc.muhurta import day_detail
-    wed = day_detail("travel", date(2026, 12, 2), *DELHI)   # Wednesday: Vidhi and Aryaman are both fine
-    sun = day_detail("travel", date(2026, 11, 29), *DELHI)  # Sunday: Aryaman is not
-    mon = day_detail("travel", date(2026, 11, 30), *DELHI)  # Monday: Vidhi is not
-    assert wed.muhurtas[7].nature == "good" and wed.muhurtas[13].nature == "good"
-    assert sun.muhurtas[13].nature == "bad" and sun.muhurtas[7].nature == "good"
-    assert mon.muhurtas[7].nature == "bad"
+    wed = day_detail("travel", date(2026, 12, 2), *DELHI)
+    sun = day_detail("travel", date(2026, 11, 29), *DELHI)
+    mon = day_detail("travel", date(2026, 11, 30), *DELHI)
+    # Drik Panchang's list has no weekday exceptions: the same six are inauspicious every day
+    bad = ["Rudra", "Uraga", "Pitara", "Indragni", "Daitya", "Bhaga"]
+    for d in (wed, sun, mon):
+        assert [m.en for m in d.muhurtas if m.nature == "bad"] == bad
+        assert len(d.muhurtas) == 15
+    assert [m.en for m in wed.muhurtas][5] == "Ambu" and [m.en for m in wed.muhurtas][8] == "Brahma"
     gaps = [(b.start - a.end).total_seconds() for a, b in zip(wed.muhurtas, wed.muhurtas[1:])]
     assert all(abs(g) < 1 for g in gaps) and len({round((m.end - m.start).total_seconds()) for m in wed.muhurtas}) == 1
 
