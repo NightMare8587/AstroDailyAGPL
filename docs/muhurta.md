@@ -38,10 +38,10 @@ favourable weekday, tithi, nakshatra and choghadiya (Amrit, Shubh or Labh). A da
 | | Favourable weekdays | Avoided weekdays | Favourable nakshatras | Nakshatra required | Other bans |
 |---|---|---|---|---|---|
 | Travel | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Pushya, Hasta, Anuradha, Shravana, Dhanishta, Revati | no | Rikta tithis, Pitru Paksha |
-| Business | Wed, Thu, Fri | none | Rohini, Pushya, Hasta, Chitra, Swati, Mrigashira, Anuradha, Revati | no | Pitru Paksha |
+| Business | Wed, Thu, Fri | Tue | Rohini, Pushya, Hasta, Chitra, Swati, Mrigashira, Anuradha, Revati | no | Rikta tithis, Pitru Paksha |
 | Vehicle | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Pushya, Hasta, Chitra, Anuradha, Shravana, Dhanishta, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
 | Housewarming | Wed, Thu, Fri | Sun, Tue | Rohini, Mrigashira, Uttara Phalguni, Chitra, Anuradha, Uttara Ashadha, Uttara Bhadrapada, Revati | yes | Rikta tithis, adhika month, Chaturmas, Kharmas, Venus or Jupiter set |
-| Property | Wed, Thu, Fri | Tue, Sat | Rohini, Uttara Phalguni, Uttara Ashadha, Uttara Bhadrapada, Mrigashira, Anuradha, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
+| Property | Wed, Thu, Fri | Tue, Sat | Rohini, Uttara Phalguni, Uttara Ashadha, Uttara Bhadrapada, Mrigashira, Anuradha, Revati, Punarvasu, Mula, Purva Ashadha, Purva Bhadrapada | yes | Rikta tithis, adhika month, Pitru Paksha |
 
 For all tasks: Amavasya is avoided; favourable tithis are Shukla Dwitiya, Tritiya, Panchami, Saptami and Dashami. Rikta
 tithis are the 4th, 9th and 14th of either paksha. Pitru Paksha is the dark half of Bhadrapada (amanta). Chaturmas runs from
@@ -105,3 +105,40 @@ Not changed, with the reason:
 
 The day rating is the app's own indicative score, and Choghadiya is a regional tradition (mainly western India), not a
 rule of the classical texts. The app says so under the Muhurta page.
+
+## Added 2026-11-29 (from the reviewer's list), each checked against a second source
+- **Exact times.** The day is cut wherever the tithi, nakshatra, Sun's sign, a choghadiya, Rahu Kaal, Yamaganda or Gulika
+  changes (so a window can end the minute Hasta ends, 10:23 on 4 Dec 2026) and each stretch is checked once. Windows are
+  shown to the minute: the start rounds up, the end rounds down, so a window never reaches into a stretch that was not
+  checked.
+- **Event place.** `place_id` (any city in the places table) on `GET /v1/me/muhurta` and `/me/muhurta/day`; without it the
+  home city, then the birth place. Sunrise, sunset, the panchang and the date all follow that place.
+- **Travel by direction (Disha Shool).** Optional `direction` (east, south, west, north). The weekday and direction table is
+  Monday and Saturday east, Thursday south, Sunday and Friday west, Tuesday and Wednesday north. Sources: astromedha and
+  vedicbirth give the whole table, dekhopanchang the East-Saturday, South-Thursday and West-Sunday examples, and the
+  reviewer's reading of Muhurta Cintamani 11.10 matches. Disagreement: dekhopanchang also says Wednesday is safe in every
+  direction; the table keeps Wednesday north (astromedha, vedicbirth). Sources say the rule matters mainly for long or new
+  journeys. The nakshatra-by-direction pairs of Muhurta Cintamani (Jyeshtha with east, Rohini with west) have no second
+  source and are not used.
+- **Tara Bala for travel.** When the person's birth time is known, the Moon's nakshatra is counted from the birth star in
+  nines and the 1st (Janma), 3rd (Vipat), 5th (Pratyak) and 7th (Naidhana or Vadha) are ruled out for travel only. Sources:
+  dekhopanchang's travel module and Muhurta Cintamani 11.8 (as quoted by the reviewer). Janma is disputed in general
+  (one source calls it neutral, another says avoid it for travel); it is ruled out because both travel sources do. Tara
+  Bala is not used for the other tasks (no source gave it for them). Chandra Bala is not used.
+- **Business.** Rikta tithis are now avoided (Muhurta Cintamani 2.17 as quoted by the reviewer and one more site; Drik
+  Panchang's shop-opening page names no tithi rule) and so is Tuesday (the same text, several sites, and Drik Panchang
+  tags Mangalavara, Tuesday, as a negative on its shop-opening slots). Saturday is not avoided: the reviewer's text does
+  not say so and only some sites do.
+- **Property compared with Drik Panchang** (December 2026, New Delhi, summary of the page): Drik shows 10, 11, 17, 18, 24
+  and 25 December. This engine allows 10, 11, 17 and 25. Not 18 (Navami, a Rikta tithi here; Drik does not ban Rikta for
+  property) and not 24 (Drik's window is 01:47 to 07:11 the next morning, before dawn; only daylight is used here). It also
+  allows 3, 16, 23 and 30 December: Drik marks every Monday, Tuesday, Wednesday, Saturday and Sunday "Prohibited
+  Weekday for Property Purchase" and calls Thursday and Friday the most auspicious weekdays; this engine keeps Wednesday
+  favourable and does not avoid Sunday or Monday because no second source was found for that. Drik's nakshatras for
+  these dates (Mula, Purva Ashadha, Punarvasu, Purva Bhadrapada, Revati) and a second list that names Mula, Purva Ashadha,
+  Punarvasu, Revati, Purva Bhadrapada, Mrigashira and Anuradha agree, so Punarvasu, Mula, Purva Ashadha and Purva
+  Bhadrapada were added to the property list.
+- **Not done: vehicle purchase versus first drive.** Drik Panchang's page is about buying and does not separate taking
+  delivery from the first drive (it only says other gentle nakshatras are also good to drive a vehicle the first time);
+  dekhopanchang and astromedha had no readable vehicle page. With no second source for a different rule set the two stay
+  one task.

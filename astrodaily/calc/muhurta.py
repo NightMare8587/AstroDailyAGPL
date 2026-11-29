@@ -1,13 +1,15 @@
 """Good days and times (muhurta) for a task, from the panchang of a place.
 
-For each 15-minute step between sunrise and sunset the Sun, Moon and weekday are checked against a short rule set
-for the task. A step is **ruled out** by a ban (a day or tithi the sources agree to avoid, or a bad part of the day:
-Rahu Kaal, Yamaganda, Gulika, a bad choghadiya). The steps that are left are scored one point
-each for a favourable weekday, tithi, nakshatra and choghadiya. A day's rating is its best step; its windows are the
-stretches of steps with that score.
+The day from sunrise to sunset is cut wherever something changes (the tithi, the nakshatra, the Sun's sign, a choghadiya,
+Rahu Kaal, Yamaganda, Gulika) and each stretch is checked against a short rule set for the task. A stretch is **ruled
+out** by a ban (a day or tithi the sources agree to avoid, or a bad part of the day: Rahu Kaal, Yamaganda, Gulika, a bad
+choghadiya). The stretches that are left are scored one point each for a favourable weekday, tithi, nakshatra and
+choghadiya. A day's rating is its best stretch; its windows are the neighbouring stretches with that score, to the
+minute.
 
 Draft: the rule sets below keep only what at least two sources agreed on (see docs/muhurta.md for the sources, the
-conflicts and what was left out). A Jyotish reviewer has to approve them. Nothing here uses the person's own chart.
+conflicts and what was left out). A Jyotish reviewer has to approve them. Travel can also use the direction of the
+journey and the person's own birth star (Tara Bala); nothing else here uses the person's chart.
 """
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -16,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from . import ephem, names, zodiac
 from .festivals import _Months
-from .panchang import _nakshatra_index, _tithi_index, compute_panchang, tithi_name
+from .panchang import _find_change, _nakshatra_index, _tithi_index, compute_panchang, tithi_name
 
 STEP = timedelta(minutes=15)
 MIN_WINDOW = timedelta(minutes=30)
@@ -32,6 +34,17 @@ TUE_SAT = frozenset({2, 6})
 ASHWINI, ROHINI, MRIGASHIRA, PUNARVASU, PUSHYA = 0, 3, 4, 6, 7
 UTTARA_PHALGUNI, HASTA, CHITRA, SWATI, ANURADHA = 11, 12, 13, 14, 16
 UTTARA_ASHADHA, SHRAVANA, DHANISHTA, UTTARA_BHADRAPADA, REVATI = 20, 21, 22, 25, 26
+MULA, PURVA_ASHADHA, PURVA_BHADRAPADA = 18, 19, 24
+
+# Disha Shool: the directions a weekday is avoided for a journey (Sunday = 0). Sources: astromedha and vedicbirth give the
+# whole table, dekhopanchang the East-Saturday, South-Thursday and West-Sunday examples, Muhurta Cintamani 11.10 the same.
+DIRECTIONS = ("east", "south", "west", "north")
+DISHA_SHOOL: dict[str, frozenset[int]] = {
+    "east": frozenset({1, 6}), "south": frozenset({4}), "west": frozenset({0, 5}), "north": frozenset({2, 3}),
+}
+# Tara Bala: the Moon's nakshatra counted from the birth star, in nines (1 Janma .. 9 Parama Mitra). For a journey the
+# 1st, 3rd, 5th and 7th are unfavourable (Muhurta Cintamani 11.8 and dekhopanchang's travel module).
+BAD_TARA = frozenset({1, 3, 5, 7})
 
 Rating = Literal["best", "good", "okay", "avoid"]
 
@@ -49,14 +62,16 @@ class Task:
     chaturmas: bool = False  # Devshayani to Prabodhini Ekadashi is avoided
     kharmas: bool = False    # Sun in Sagittarius or Pisces is avoided
     asta: bool = False       # Venus or Jupiter set (combust) is avoided
+    disha: bool = False      # the direction of the journey matters (Disha Shool)
+    tara: bool = False       # the person's birth star is checked (Tara Bala), when it is known
 
 
 TASKS: dict[str, Task] = {t.id: t for t in (
     Task("travel", WED_THU_FRI, TUE_SAT,
          frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, PUSHYA, HASTA, ANURADHA, SHRAVANA, DHANISHTA, REVATI}),
-         rikta=True, pitru=True),
-    Task("business", WED_THU_FRI,
-         frozenset(), frozenset({ROHINI, PUSHYA, HASTA, CHITRA, SWATI, MRIGASHIRA, ANURADHA, REVATI}), pitru=True),
+         rikta=True, pitru=True, disha=True, tara=True),
+    Task("business", WED_THU_FRI, frozenset({2}),
+         frozenset({ROHINI, PUSHYA, HASTA, CHITRA, SWATI, MRIGASHIRA, ANURADHA, REVATI}), rikta=True, pitru=True),
     Task("vehicle", WED_THU_FRI, TUE_SAT,
          frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, PUSHYA, HASTA, CHITRA, ANURADHA, SHRAVANA, DHANISHTA, REVATI}),
          nakshatra_required=True, rikta=True, adhika=True, pitru=True),
@@ -64,7 +79,8 @@ TASKS: dict[str, Task] = {t.id: t for t in (
          frozenset({ROHINI, MRIGASHIRA, UTTARA_PHALGUNI, CHITRA, ANURADHA, UTTARA_ASHADHA, UTTARA_BHADRAPADA, REVATI}),
          nakshatra_required=True, rikta=True, adhika=True, chaturmas=True, kharmas=True, asta=True),
     Task("property", WED_THU_FRI, TUE_SAT,
-         frozenset({ROHINI, UTTARA_PHALGUNI, UTTARA_ASHADHA, UTTARA_BHADRAPADA, MRIGASHIRA, ANURADHA, REVATI}),
+         frozenset({ROHINI, UTTARA_PHALGUNI, UTTARA_ASHADHA, UTTARA_BHADRAPADA, MRIGASHIRA, ANURADHA, REVATI,
+                    PUNARVASU, MULA, PURVA_ASHADHA, PURVA_BHADRAPADA}),
          nakshatra_required=True, rikta=True, adhika=True, pitru=True),
 )}
 
@@ -79,6 +95,8 @@ AVOID_TEXT: dict[str, tuple[str, str]] = {
     "chaturmas": ("Chaturmas (Devshayani to Prabodhini Ekadashi) is avoided", "चातुर्मास (देवशयनी से प्रबोधिनी एकादशी) वर्जित है"),
     "kharmas": ("Kharmas (Sun in Sagittarius or Pisces) is avoided", "खरमास (सूर्य धनु या मीन में) वर्जित है"),
     "asta": ("Venus or Jupiter is set (asta)", "शुक्र या गुरु अस्त है"),
+    "direction": ("The journey's direction is avoided on this weekday (Disha Shool)", "इस वार को इस दिशा की यात्रा वर्जित है (दिशाशूल)"),
+    "tara": ("Your birth star is unfavourable on this day (Tara Bala)", "आपके जन्म नक्षत्र से तारा प्रतिकूल है (तारा बल)"),
     "times": ("No clean time is left in the day", "दिन में कोई शुद्ध समय नहीं बचता"),
 }
 
@@ -187,7 +205,30 @@ def _in_chaturmas(month: int, tithi: int) -> bool:
     return (4, 10) <= (month, tithi - 1) < (8, 10)
 
 
-def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, months: _Months | None = None) -> MuhurtaDay:
+def _changes(index_fn, jd_from: float, jd_to: float) -> list[float]:
+    """The Julian days between ``jd_from`` and ``jd_to`` at which ``index_fn`` changes value."""
+    out: list[float] = []
+    jd = jd_from
+    while jd < jd_to:
+        try:
+            nxt = _find_change(index_fn, jd, max_days=max(jd_to - jd, 1 / 24))
+        except ValueError:
+            break
+        if nxt >= jd_to:
+            break
+        out.append(nxt)
+        jd = nxt + 1e-6
+    return out
+
+
+def _ceil_minute(dt: datetime) -> datetime:
+    floor = dt.replace(second=0, microsecond=0)
+    return floor + timedelta(minutes=1) if dt > floor else floor
+
+
+def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, months: _Months | None = None,
+                 direction: str | None = None, birth_nak: int | None = None) -> MuhurtaDay:
+    """``direction`` (east, south, west, north) applies to travel; ``birth_nak`` (0..26) is the person's birth star."""
     months = months or _Months()
     pan = compute_panchang(day, lat, lon, tz_name)
     sunrise, sunset = pan["sunrise"], pan["sunset"]
@@ -195,16 +236,27 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
     kaals = [(pan[k].start, pan[k].end, k) for k in ("rahu_kaal", "yamaganda", "gulika_kaal")]
     slots = [s for s in pan["choghadiya"] if s.start < sunset and s.end > sunrise]
 
-    jd_rise = ephem.datetime_to_jd(sunrise)
+    jd_rise, jd_set = ephem.datetime_to_jd(sunrise), ephem.datetime_to_jd(sunset)
     sun_lon = ephem.sidereal_longitude(jd_rise, ephem.SUN)
     asta = task.asta and (_combust(sun_lon, ephem.sidereal_longitude(jd_rise, ephem.VENUS), 10.0)
                           or _combust(sun_lon, ephem.sidereal_longitude(jd_rise, ephem.JUPITER), 11.0))
 
-    hard: set[str] = set()      # reasons a step is ruled out for the day's sake
+    # Cut the day wherever anything the rules look at can change, so each stretch is one thing throughout.
+    cuts = {sunrise, sunset}
+    for fn in (_tithi_index, _nakshatra_index, lambda jd: zodiac.sign_of(ephem.sidereal_longitude(jd, ephem.SUN))):
+        cuts.update(ephem.jd_to_datetime(jd, sunrise.tzinfo) for jd in _changes(fn, jd_rise, jd_set))
+    for s in slots:
+        cuts.update((s.start, s.end))
+    for a, b, _ in kaals:
+        cuts.update((a, b))
+    points = sorted(c for c in cuts if sunrise <= c <= sunset)
+
+    hard: set[str] = set()      # reasons a stretch is ruled out for the day's sake
     usable: list[tuple[datetime, datetime, int, list[Reason]]] = []  # (start, end, score, reasons)
-    t = sunrise
-    while t + STEP <= sunset:
-        mid = t + STEP / 2
+    for start, end in zip(points, points[1:]):
+        if end - start < timedelta(seconds=1):
+            continue
+        mid = start + (end - start) / 2
         jd = ephem.datetime_to_jd(mid)
         tithi = _tithi_index(jd) + 1
         nak = _nakshatra_index(jd)
@@ -218,6 +270,10 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
             bans.add("nakshatra")
         if vara in task.poor_weekdays:
             bans.add("weekday")
+        if task.disha and direction in DISHA_SHOOL and vara in DISHA_SHOOL[direction]:
+            bans.add("direction")
+        if task.tara and birth_nak is not None and ((nak - birth_nak) % 27) % 9 + 1 in BAD_TARA:
+            bans.add("tara")
         if task.adhika and month.adhika:
             bans.add("adhika")
         if task.pitru and month.number == 6 and not month.adhika and tithi > 15:
@@ -231,11 +287,10 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
         hard |= bans
         if not bans:
             chog = next((s.en for s in slots if s.start <= mid < s.end), None)
-            blocked = (chog in BAD_CHOGHADIYA) or any(a < t + STEP and b > t for a, b, _ in kaals)
+            blocked = (chog in BAD_CHOGHADIYA) or any(a <= mid < b for a, b, _ in kaals)
             if not blocked:
                 reasons = _good_reasons(vara, tithi, nak, chog, task)
-                usable.append((t, t + STEP, len(reasons), reasons))
-        t += STEP
+                usable.append((start, end, len(reasons), reasons))
 
     if not usable:
         if hard:
@@ -251,17 +306,22 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
             windows[-1] = MuhurtaWindow(windows[-1].start, end, score, windows[-1].reasons)
         else:
             windows.append(MuhurtaWindow(start, end, score, reasons))
+    # To the minute, always inside the stretch that was checked: the start rounds up and the end rounds down.
+    windows = [MuhurtaWindow(_ceil_minute(w.start), w.end.replace(second=0, microsecond=0), w.score, w.reasons)
+               for w in windows]
     windows = [w for w in windows if w.end - w.start >= MIN_WINDOW]
     windows = sorted(sorted(windows, key=lambda w: w.start - w.end)[:MAX_WINDOWS], key=lambda w: w.start)
     rating: Rating = "best" if best >= 3 else "good" if best == 2 else "okay"
     return MuhurtaDay(day, rating, windows)
 
 
-def evaluate_range(task_id: str, first: date, days: int, lat: float, lon: float, tz_name: str) -> list[MuhurtaDay]:
+def evaluate_range(task_id: str, first: date, days: int, lat: float, lon: float, tz_name: str,
+                   direction: str | None = None, birth_nak: int | None = None) -> list[MuhurtaDay]:
     task = TASKS[task_id]
     ZoneInfo(tz_name)  # fail early on a bad zone
     months = _Months()
-    return [evaluate_day(task, first + timedelta(days=n), lat, lon, tz_name, months) for n in range(days)]
+    return [evaluate_day(task, first + timedelta(days=n), lat, lon, tz_name, months, direction, birth_nak)
+            for n in range(days)]
 
 
 @dataclass
@@ -279,7 +339,8 @@ class DayDetail:
     task: MuhurtaDay
 
 
-def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str) -> DayDetail:
+def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str, direction: str | None = None,
+               birth_nak: int | None = None) -> DayDetail:
     """One day in full: the panchang pieces people look up (choghadiya, Rahu Kaal and the rest) and the task's verdict."""
     pan = compute_panchang(day, lat, lon, tz_name)
     sunset = pan["sunset"]
@@ -301,5 +362,5 @@ def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str) ->
     return DayDetail(
         date=day, timezone=tz_name, sunrise=pan["sunrise"], sunset=sunset,
         tithi=Reason(t.en, t.hi), paksha=t.extra["paksha"], nakshatra=Reason(pan["nakshatra"].en, pan["nakshatra"].hi),
-        choghadiya=slots, spans=spans, muhurtas=muhurtas, task=evaluate_day(TASKS[task_id], day, lat, lon, tz_name),
+        choghadiya=slots, spans=spans, muhurtas=muhurtas, task=evaluate_day(TASKS[task_id], day, lat, lon, tz_name, direction=direction, birth_nak=birth_nak),
     )

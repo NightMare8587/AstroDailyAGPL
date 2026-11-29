@@ -45,11 +45,13 @@ def test_rating_follows_the_best_window():
             assert d.rating == ("best" if best >= 3 else "good" if best == 2 else "okay")
 
 
-def test_tuesday_and_saturday_are_avoided_for_a_vehicle_but_not_for_business():
+def test_tuesday_and_saturday_are_avoided_for_a_vehicle_and_only_tuesday_for_business():
     for d in month("vehicle", date(2026, 12, 1)):
         if d.date.weekday() in (1, 5):
             assert d.rating == "avoid" and "weekday is avoided" in reasons(d)
-    assert any(d.rating != "avoid" for d in month("business", date(2026, 12, 1)) if d.date.weekday() == 1)
+    business = month("business", date(2026, 12, 1))
+    assert all(d.rating == "avoid" and "weekday is avoided" in reasons(d) for d in business if d.date.weekday() == 1)
+    assert any(d.rating != "avoid" for d in business if d.date.weekday() == 5)  # Saturday is not avoided
 
 
 def test_housewarming_avoids_sunday_and_tuesday_among_the_weekdays():
@@ -64,9 +66,9 @@ def test_new_moon_day_is_avoided():
     assert amavasya and all(d.date == date(2026, 12, 8) for d in amavasya)
 
 
-def test_rikta_tithis_are_avoided_where_the_sources_agree_and_not_for_business():
+def test_rikta_tithis_are_avoided_for_travel_and_business():
     assert any("Rikta" in reasons(d) for d in month("travel", date(2026, 12, 1)))
-    assert not any("Rikta" in reasons(d) for d in month("business", date(2026, 12, 1)))
+    assert any("Rikta" in reasons(d) for d in month("business", date(2026, 12, 1)))
 
 
 def test_chaturmas_rules_out_housewarming_only():
@@ -127,6 +129,61 @@ def test_two_months_are_worked_out_quickly():
     t = time.time()
     month("housewarming", date(2026, 12, 1), 62)
     assert time.time() - t < 5
+
+
+def test_windows_start_and_end_at_the_exact_minute_something_changes():
+    d = evaluate_day(TASKS["travel"], date(2026, 12, 4), *DELHI)
+    pan = compute_panchang(d.date, *DELHI)
+    assert pan["nakshatra"].en == "Hasta" and pan["nakshatra"].ends_at.second == 4  # Hasta ends 10:23:04
+    # Hasta is favourable for a journey, so the best window ends when Hasta does (not at a 15-minute step)
+    assert d.windows[0].end == pan["nakshatra"].ends_at.replace(second=0, microsecond=0)
+    assert all(w.start.second == 0 and w.end.second == 0 and w.start.microsecond == 0 for w in d.windows)
+
+
+def test_a_journey_in_an_avoided_direction_on_that_weekday_is_ruled_out():
+    thu = date(2026, 12, 3)  # a Thursday: Disha Shool is the south
+    assert evaluate_day(TASKS["travel"], thu, *DELHI).rating == "best"
+    south = evaluate_day(TASKS["travel"], thu, *DELHI, direction="south")
+    assert south.rating == "avoid" and "Disha Shool" in reasons(south) and not south.windows
+    assert evaluate_day(TASKS["travel"], thu, *DELHI, direction="north").rating == "best"
+    # the other tasks ignore a direction
+    assert evaluate_day(TASKS["housewarming"], thu, *DELHI, direction="south").rating == \
+        evaluate_day(TASKS["housewarming"], thu, *DELHI).rating
+
+
+def test_the_disha_shool_table():
+    from astrodaily.calc.muhurta import DISHA_SHOOL
+    assert DISHA_SHOOL == {"east": {1, 6}, "south": {4}, "west": {0, 5}, "north": {2, 3}}  # Mon and Sat, Thu, Sun and Fri, Tue and Wed
+    assert set().union(*DISHA_SHOOL.values()) == {0, 1, 2, 3, 4, 5, 6}  # every weekday has exactly one direction
+    assert sum(len(v) for v in DISHA_SHOOL.values()) == 7
+
+
+def test_tara_bala_rules_out_the_hours_when_the_moon_is_on_an_unfavourable_star_from_the_birth_star():
+    day = date(2026, 12, 4)  # the Moon is in Hasta (index 12) until 10:23
+    pan = compute_panchang(day, *DELHI)
+    same = evaluate_day(TASKS["travel"], day, *DELHI, birth_nak=12)  # Hasta is the birth star: tara 1 (Janma)
+    assert all(w.start >= pan["nakshatra"].ends_at for w in same.windows)
+    assert evaluate_day(TASKS["travel"], day, *DELHI, birth_nak=14).windows == evaluate_day(TASKS["travel"], day, *DELHI).windows
+    # no birth star known: nothing is checked; the other tasks do not check it
+    assert evaluate_day(TASKS["vehicle"], day, *DELHI, birth_nak=12).windows == evaluate_day(TASKS["vehicle"], day, *DELHI).windows
+    # a day the Moon stays on one star: with that star as the birth star (Janma) the whole day is avoided, with the reason
+    one_star = next(d for d in (date(2026, 12, 1) + timedelta(days=n) for n in range(31))
+                    if compute_panchang(d, *DELHI)["nakshatra"].ends_at > compute_panchang(d, *DELHI)["sunset"])
+    star = compute_panchang(one_star, *DELHI)["nakshatra"].number - 1
+    banned = evaluate_day(TASKS["travel"], one_star, *DELHI, birth_nak=star)
+    assert banned.rating == "avoid" and "Tara" in reasons(banned) and not banned.windows
+
+
+def test_property_days_agree_with_drik_panchangs_december_2026_list_where_the_rules_overlap():
+    # Drik (property registration, New Delhi, read 2026-11-29, summary of the page): 10, 11, 17, 18, 24 and 25 December.
+    ok = {d.date.day for d in month("property", date(2026, 12, 1)) if d.rating != "avoid"}
+    assert {10, 11, 17, 25} <= ok  # 18 has a Rikta tithi here and 24's nakshatra starts after midnight: see docs/muhurta.md
+
+
+def test_business_avoids_tuesday_and_rikta_the_property_list_has_the_nakshatras_drik_names():
+    from astrodaily.calc.muhurta import MULA, PUNARVASU, PURVA_ASHADHA, PURVA_BHADRAPADA
+    assert {MULA, PURVA_ASHADHA, PUNARVASU, PURVA_BHADRAPADA} <= TASKS["property"].good_nakshatras
+    assert 2 in TASKS["business"].poor_weekdays and TASKS["business"].rikta
 
 
 # ---------------------------------------------------------------- API
@@ -222,3 +279,38 @@ def test_day_detail_rejects_bad_input(api, fake_store):
     assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "marriage"}).status_code == 422
     assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel", "date": "1700-01-01"}).status_code == 422
     assert api.get("/v1/me/muhurta/day", params={"task": "travel"}).status_code == 401
+
+
+def _mumbai(api):
+    from astrodaily.models import Place
+    with api.session_factory() as db:
+        db.add(Place(id=1275339, name="Mumbai", name_hi="मुंबई", state="Maharashtra", district="Mumbai", country_code="IN",
+                     latitude=19.07283, longitude=72.88261, population=12691836, timezone="Asia/Kolkata"))
+        db.commit()
+
+
+def test_the_event_place_replaces_the_home_city(api, fake_store, paywall):
+    _mumbai(api)
+    h = login(api)
+    profile(api, h)
+    buy(api, h)
+    here = api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel", "date": "2026-12-04"}).json()
+    there = api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel", "date": "2026-12-04", "place_id": 1275339}).json()
+    assert there["sunrise"] != here["sunrise"]  # Mumbai's sunrise, not Delhi's
+    month = api.get("/v1/me/muhurta", headers=h, params={"task": "travel", "start": "2026-12-01", "days": 3, "place_id": 1275339})
+    assert month.status_code == 200 and len(month.json()["days"]) == 3
+    assert api.get("/v1/me/muhurta", headers=h, params={"task": "travel", "place_id": 1}).status_code == 404
+
+
+def test_direction_and_the_birth_star_check_over_the_api(api, fake_store, paywall):
+    h = login(api)
+    profile(api, h)  # has a birth time
+    buy(api, h)
+    day = {"task": "travel", "date": "2026-12-03"}
+    r = api.get("/v1/me/muhurta/day", headers=h, params=day)
+    assert r.json()["tara_applied"] is True  # travel looks at the birth star
+    south = api.get("/v1/me/muhurta/day", headers=h, params={**day, "direction": "south"}).json()
+    assert south["task"]["rating"] == "avoid" and "Disha Shool" in south["task"]["avoid"][0]["en"]
+    assert api.get("/v1/me/muhurta/day", headers=h, params={**day, "direction": "up"}).status_code == 422
+    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "vehicle", "date": "2026-12-03"}).json()["tara_applied"] is False
+    assert get(api, h, task="travel", days=2).json()["tara_applied"] is True

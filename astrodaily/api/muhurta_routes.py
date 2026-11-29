@@ -15,12 +15,13 @@ from ..horoscope import service
 from ..models import User
 from ..ratelimit import limit
 from .birth import check_date
-from .horoscope_routes import _compute, _first_profile, _home_location, _profile_location
-from .profile_routes import require_consent
+from .horoscope_routes import _compute, _explicit_location, _first_profile, _home_location, _profile_location
+from .profile_routes import profile_moon, require_consent
 
 router = APIRouter(prefix="/v1", tags=["muhurta"], dependencies=[Depends(limit("kundli", "rate_limit_panchang_per_minute"))])
 
 TaskId = Literal["travel", "business", "vehicle", "housewarming", "property"]
+Direction = Literal["east", "south", "west", "north"]
 MAX_DAYS = 62
 
 
@@ -78,12 +79,14 @@ class DayDetailOut(BaseModel):
     choghadiya: list[SlotOut]
     spans: list[SpanOut]
     muhurtas: list[DayMuhurtaOut]   # the 15 muhurtas of the daytime, from sunrise
+    tara_applied: bool              # the person's birth star was checked (travel, when the birth time is known)
     task: DayOut
 
 
 class MuhurtaOut(BaseModel):
     task: str
     timezone: str
+    tara_applied: bool
     days: list[DayOut]
 
 
@@ -93,23 +96,36 @@ def _day_out(d: muhurta.MuhurtaDay) -> DayOut:
                                      reasons=[ReasonOut(en=r.en, hi=r.hi) for r in w.reasons]) for w in d.windows])
 
 
-def _where(user: User):
-    p = _first_profile(user)
-    return _home_location(user) or _profile_location(p)
+def _where(db: Session, user: User, place_id: int | None):
+    """The place of the event when one is given, else the home city, else the birth place."""
+    explicit = _explicit_location(db, place_id, None, None, None)
+    if explicit is not None:
+        return explicit
+    return _home_location(user) or _profile_location(_first_profile(user))
+
+
+def _birth_nakshatra(user: User, task: str) -> int | None:
+    """The person's birth star (0..26), for the tasks that check it and only when the birth time is known."""
+    if not muhurta.TASKS[task].tara:
+        return None
+    nak = profile_moon(_first_profile(user))[1]
+    return nak - 1 if nak else None
 
 
 @router.get("/me/muhurta/day", response_model=DayDetailOut)
 def my_muhurta_day(
-    task: TaskId, date: date_type | None = None,
-    user: User = Depends(require_consent),
+    task: TaskId, date: date_type | None = None, place_id: int | None = None, direction: Direction | None = None,
+    user: User = Depends(require_consent), db: Session = Depends(get_db),
 ) -> DayDetailOut:
-    """One day in full for a task: choghadiya slots, Rahu Kaal and the other spans, and the task's windows."""
+    """One day in full for a task: choghadiya slots, Rahu Kaal and the other spans, and the task's windows.
+    ``place_id`` is where it happens (default: the home city); ``direction`` is for a journey."""
     if not is_premium(user):
         raise HTTPException(status_code=402, detail="premium_required")
-    loc = _where(user)
+    loc = _where(db, user, place_id)
     day = date or service.today_in(loc.timezone)
     check_date("date", day)
-    d = _compute(muhurta.day_detail, task, day, loc.latitude, loc.longitude, loc.timezone)
+    nak = _birth_nakshatra(user, task)
+    d = _compute(muhurta.day_detail, task, day, loc.latitude, loc.longitude, loc.timezone, direction, nak)
     return DayDetailOut(
         date=d.date, timezone=d.timezone, sunrise=d.sunrise, sunset=d.sunset,
         tithi=ReasonOut(en=d.tithi.en, hi=d.tithi.hi), paksha=d.paksha,
@@ -119,20 +135,24 @@ def my_muhurta_day(
         spans=[SpanOut(key=x.key, name=ReasonOut(en=x.en, hi=x.hi), start=x.start, end=x.end) for x in d.spans],
         muhurtas=[DayMuhurtaOut(number=x.number, name=ReasonOut(en=x.en, hi=x.hi), start=x.start, end=x.end, nature=x.nature)
                   for x in d.muhurtas],
+        tara_applied=nak is not None,
         task=_day_out(d.task))
 
 
 @router.get("/me/muhurta", response_model=MuhurtaOut)
 def my_muhurta(
     task: TaskId, start: date_type | None = None, days: int = Query(31, ge=1, le=MAX_DAYS),
+    place_id: int | None = None, direction: Direction | None = None,
     user: User = Depends(require_consent), db: Session = Depends(get_db),
 ) -> MuhurtaOut:
-    """The best days and times for a task at the signed-in person's home city (else birth place)."""
+    """The best days and times for a task at ``place_id`` (default: the signed-in person's home city, else birth
+    place). ``direction`` is for a journey; travel also checks the person's birth star when the birth time is known."""
     if not is_premium(user):
         raise HTTPException(status_code=402, detail="premium_required")
-    loc = _where(user)
+    loc = _where(db, user, place_id)
     first = start or service.today_in(loc.timezone)
     check_date("start", first)
     check_date("end", first + timedelta(days=days))
-    result = _compute(muhurta.evaluate_range, task, first, days, loc.latitude, loc.longitude, loc.timezone)
-    return MuhurtaOut(task=task, timezone=loc.timezone, days=[_day_out(d) for d in result])
+    nak = _birth_nakshatra(user, task)
+    result = _compute(muhurta.evaluate_range, task, first, days, loc.latitude, loc.longitude, loc.timezone, direction, nak)
+    return MuhurtaOut(task=task, timezone=loc.timezone, tara_applied=nak is not None, days=[_day_out(d) for d in result])
