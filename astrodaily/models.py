@@ -205,6 +205,27 @@ class ContentSnippet(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class SoundTrack(Base):
+    """One recording in the Sounds library. Loaded from a JSON file by ``tools/import_sounds.py``; the licence and the credit
+    line are kept with the track so the app can show credits and we can show where each file came from."""
+    __tablename__ = "sound_tracks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    scene: Mapped[str] = mapped_column(String(8))  # sleep, focus, calm
+    title_en: Mapped[str] = mapped_column(String(80))
+    title_hi: Mapped[str] = mapped_column(String(80))
+    url: Mapped[str] = mapped_column(String(512))
+    premium: Mapped[bool] = mapped_column(Boolean, default=True)
+    licence: Mapped[str] = mapped_column(String(32))  # e.g. CC0, CC-BY-4.0, commissioned
+    source_url: Mapped[str] = mapped_column(String(512))
+    credit: Mapped[str | None] = mapped_column(String(255), nullable=True)  # shown in the app when the licence asks for it
+    sort: Mapped[int] = mapped_column(SmallInteger, default=0)
+    status: Mapped[str] = mapped_column(String(8), default="live")  # live, retired
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class DeviceToken(Base):
     """A phone or browser that can receive push messages (an FCM registration token). Personal data:
     removed with the account, and disabled when the push service says the token is dead."""
