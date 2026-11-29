@@ -47,6 +47,7 @@ def test_pages_match_the_website(client):
     assert "Creative Commons" in terms
     privacy = client.get("/legal/privacy").text
     assert "Subscription:" in privacy and "GitHub" in privacy
+    assert "Usage and crashes" in privacy and "Firebase Analytics and Crashlytics" in privacy
     assert 'href="/legal/privacy"' in terms and 'href="https://astrodaily.co.in/delete-account.html"' in privacy
 
 

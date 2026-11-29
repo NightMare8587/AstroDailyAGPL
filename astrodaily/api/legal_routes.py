@@ -95,17 +95,19 @@ _PRIVACY = """
 <li><b>Reminders:</b> if you turn on daily reminders, your reminder time and your phone's notification token.</li>
 <li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase token. Google Play takes the payment; we never see or hold your card details.</li>
 <li><b>Consent:</b> which version of these terms you agreed to, and when.</li>
+<li><b>Usage and crashes:</b> which screens and features you use (for example opening a tab or playing a sound), your language, whether you have Premium, and crash reports with your phone model and Android version. This never includes your name, birth details, chat messages or advertising ID, and it is collected only after you sign in and agree to these terms.</li>
 </ul>
 <p>We do not store your IP address (it is used briefly in memory to limit abuse).</p>
 
 <h2>Why</h2>
-<p>To sign you in, work out your Moon sign and chart, write your daily card, send reminders you asked for, answer your chat questions, give you the Premium features you paid for, and improve the rules and wording.</p>
+<p>To sign you in, work out your Moon sign and chart, write your daily card, send reminders you asked for, answer your chat questions, give you the Premium features you paid for, find and fix crashes, see which features are used, and improve the rules and wording.</p>
 
 <h2>Who else sees it</h2>
 <ul>
 <li><b>Nobody else sees your birth details.</b> We do not sell your data and we show no ads.</li>
 <li><b>Google</b> handles sign-in and payments (Google Play). It also runs the AI model (Gemini) that writes chat answers. Your chat message and the recent conversation go to Gemini, together with a short summary of your day and chart (Moon sign, birth star, ascendant, current period, today's score and times, and your city). We do <b>not</b> send your name, email, birth date, birth time or coordinates.</li>
 <li><b>Google (Firebase)</b> delivers push notifications if you turn them on.</li>
+<li><b>Google (Firebase Analytics and Crashlytics)</b> receives that usage and crash information.</li>
 <li><b>Railway</b> hosts our servers and database. Data may be stored outside India.</li>
 <li><b>GitHub</b> hosts the sound files. When a sound loads, GitHub can see your device's IP address, as with any web file.</li>
 <li>Messages about self-harm are never sent to the model. They get a fixed reply with the Tele-MANAS helpline.</li>
