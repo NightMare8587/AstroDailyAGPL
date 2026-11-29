@@ -7,6 +7,7 @@ from .api.chat_routes import router as chat_router
 from .api.daily_text_routes import router as daily_text_router
 from .api.chart_kind_routes import router as chart_kind_router
 from .api.love_routes import router as love_router
+from .api.muhurta_routes import router as muhurta_router
 from .api.match_routes import router as match_router
 from .api.planet_card_routes import router as planet_card_router
 from .api.widget_routes import card_router as widget_card_router, token_router as widget_token_router
@@ -46,6 +47,7 @@ app.include_router(horoscope_profile_router)
 app.include_router(daily_text_router)
 app.include_router(chart_kind_router)
 app.include_router(love_router)
+app.include_router(muhurta_router)
 app.include_router(match_router)
 app.include_router(planet_card_router)
 app.include_router(widget_token_router)

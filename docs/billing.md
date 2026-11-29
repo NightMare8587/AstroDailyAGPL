@@ -7,6 +7,7 @@
 | Today's and tomorrow's score, area bars, suggestions | Written horoscope paragraph and the planet cards |
 | Calendar: past days, today and tomorrow | Calendar days after tomorrow |
 | Chat: 5 messages in a rolling 24 hours | Chat: 30 messages |
+| | Muhurta: the best days and times for a task (`402 premium_required` for a free account) |
 
 Limits are settings (`CHAT_FREE_DAILY_MESSAGE_LIMIT`, `FREE_CALENDAR_DAYS_AHEAD`, `DAILY_HOROSCOPE_REQUIRES_PREMIUM`), so
 they change without a release. Not gated yet: the love reading (a partner's chart does not exist yet).

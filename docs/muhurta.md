@@ -1,0 +1,65 @@
+# Muhurta: good days and times for a task (status: built 2026-11-29, draft until a Jyotish reviewer signs off)
+
+A paying feature. `GET /v1/me/muhurta?task=&start=&days=` (402 for a free account) returns, for each day, a rating
+(`best`, `good`, `okay`, `avoid`), the best time windows with the reasons that make them good, or the reasons the day is
+avoided. The task ids are `travel`, `business`, `vehicle`, `housewarming` and `property`. Place: the person's home city, else their birth place. Code:
+`astrodaily/calc/muhurta.py`.
+
+## Tasks
+Travel (start a journey), business (start a job or business, sign a deal), vehicle, housewarming (Griha Pravesh) and
+property (buy or register). "Housewarming" and "property" are separate because their rules differ.
+
+## How it works
+Every 15 minutes between sunrise and sunset is checked. A step is **ruled out** by a ban (below) or by a bad part of the
+day: Rahu Kaal, Yamaganda, Gulika, or a Rog, Kaal or Udveg choghadiya. The steps left score one point each for a
+favourable weekday, tithi, nakshatra and choghadiya (Amrit, Shubh or Labh). A day is `best` at 3 or 4 points, `good` at 2,
+`okay` at 0 or 1, and `avoid` when no step is left. Windows are the stretches of steps at the day's best score, at least
+30 minutes, up to three. Nothing uses the person's own chart.
+
+## The rule sets (only what two or more sources agreed on)
+| | Favourable weekdays | Avoided weekdays | Favourable nakshatras | Nakshatra required | Other bans |
+|---|---|---|---|---|---|
+| Travel | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Hasta, Anuradha, Revati | no | Rikta tithis, Pitru Paksha |
+| Business | Wed, Thu, Fri | none | Rohini, Pushya, Hasta, Chitra, Swati, Mrigashira, Anuradha, Revati | no | Pitru Paksha |
+| Vehicle | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Pushya, Hasta, Chitra, Anuradha, Shravana, Dhanishta, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
+| Housewarming | Wed, Thu, Fri | Tue | Rohini, Mrigashira, Uttara Phalguni, Chitra, Anuradha, Uttara Ashadha, Uttara Bhadrapada, Revati | yes | Rikta tithis, adhika month, Chaturmas, Kharmas, Venus or Jupiter set |
+| Property | Wed, Thu, Fri | Tue, Sat | Rohini, Uttara Phalguni, Uttara Ashadha, Uttara Bhadrapada, Mrigashira, Anuradha, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
+
+For all tasks: Amavasya is avoided; favourable tithis are Shukla Dwitiya, Tritiya, Panchami, Saptami and Dashami. Rikta
+tithis are the 4th, 9th and 14th of either paksha. Pitru Paksha is the dark half of Bhadrapada (amanta). Chaturmas runs from
+Ashadha Shukla Ekadashi to Kartika Shukla Ekadashi. Kharmas is the Sun in sidereal Sagittarius or Pisces. "Set" means within
+10 degrees of the Sun for Venus and 11 degrees for Jupiter (the usual combustion limits; not from the sources below).
+"Nakshatra required" follows Drik Panchang, which marks a day unavailable when no auspicious nakshatra is running.
+
+## Sources (read 2026-11-29; a research pass, not classical texts)
+Drik Panchang vehicle, griha pravesh and property pages (they show only per-day labels, no rule lists; there is no travel
+or documents page); dekhopanchang.com (travel, business, vehicle, property); astromedha.in (vehicle, griha pravesh,
+property); epanchang.com and hindu-blog.com (travel, business, griha pravesh); vedicfeed.com (business). Most name no
+author or text. No classical text could be read.
+
+## Where the sources disagree (and what was decided)
+- Weekdays: a day counts as favourable or avoided only where at least two sources agree. Business has no avoided weekday
+  (only vedicfeed says Tue and Sat). Housewarming avoids only Tuesday (Drik never shows Tue; Saturday is available on Drik
+  and avoided by astromedha).
+- Nakshatras: each list keeps nakshatras named by two or more sources. Names from one source only are left out:
+  Swati, Rohini, Shatabhisha, Jyeshtha for vehicles (Drik only), Bharani, Krittika, Ardra, Ashlesha, Jyeshtha, Mula as
+  "avoid" for travel (dekhopanchang only).
+- Tithis: the sources give overlapping but different lists. Only Dwitiya, Tritiya, Panchami, Saptami and Dashami are
+  counted as favourable, and only Rikta and Amavasya are banned, where two sources agree (not for business, where no
+  source names Rikta).
+
+## Left out on purpose (one source or none)
+Bhadra (Vishti karana; only astromedha says to avoid it for vehicles, property and housewarming, and Drik allows vehicle
+buying during it), Panchak, Vyatipata and Vaidhriti, eclipses and their Sutak, Mercury retrograde, direction of travel
+(Nivas Shool), lagna, Abhijit as a preference, nights (only daylight is used), months for business and housewarming
+(Vaishakha, Jyeshtha, Magha, Phalguna), and Vriddha and Shishu stages of Venus and Jupiter. **Chandra bala and Tara bala
+(the person's own Moon sign and birth star) are not used**: no source gave a rule for any of these four tasks.
+
+## Checked against
+Drik Panchang vehicle buying, New Delhi, December 2026 (the page text was read only to early October; later months came
+from a model's summary of the page): Drik shows 3, 4, 6, 13, 14, 23, 30 and 31 December as available. This engine allows
+3, 4, 14, 23, 30 and 31 as well. It rules out 6 (Swati, named only by Drik) and 13 (the only open stretch is late
+afternoon, after an evening Rikta tithi, and this engine uses daylight only). It also allows 20 (Ashwini, named by
+astromedha and dekhopanchang but not by Drik) and 25 (Punarvasu all day; Drik calls its muhurat "too late in the night"
+for a reason not found). All of Drik's prohibited weekdays and tithis are ruled out here too. This is pinned in
+`tests/test_muhurta.py`.
