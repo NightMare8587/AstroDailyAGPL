@@ -44,6 +44,13 @@ class Settings(BaseSettings):
 
     # Subscriptions. "none": purchases are refused; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"
+    # Google Play (BILLING_PROVIDER=google): the app's package name, the service-account JSON (as one string) that may read
+    # purchases in the Play Developer API, and how Google's real-time notifications (Pub/Sub push) are checked: the public
+    # address Pub/Sub posts to (the token's audience) and the service-account e-mail the push is signed as.
+    google_play_package_name: str = "com.consumers.astrodaily"
+    google_play_service_account_json: str | None = None
+    google_play_rtdn_audience: str | None = None
+    google_play_rtdn_service_account: str | None = None
     # What the plans cost, in rupees (PLAN_MONTHLY_PRICE_INR, PLAN_YEARLY_PRICE_INR, PLAN_TRIAL_DAYS). With Google Play the
     # store's own price is what is charged; these are what the app shows and what was agreed.
     plan_monthly_price_inr: int = Field(49, ge=1)

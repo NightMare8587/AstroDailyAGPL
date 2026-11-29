@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..auth.deps import get_current_user
 from ..billing import service
 from ..billing.plans import get_plans
-from ..billing.verify import BillingNotConfigured, InvalidPurchase, get_verifier, utc_now
+from ..billing.verify import BillingNotConfigured, InvalidPurchase, StoreUnavailable, get_verifier, utc_now
 from ..config import get_settings
 from ..db import get_db
 from ..models import User
@@ -40,7 +40,7 @@ class SubscriptionOut(BaseModel):
 
 
 class PurchaseIn(BaseModel):
-    product_id: Literal["monthly", "yearly"]
+    product_id: Literal["monthly", "yearly"] | None = None  # optional with Google: the plan is read from the store
     purchase_token: str = Field(min_length=8, max_length=512)
 
 
@@ -76,6 +76,8 @@ def buy(body: PurchaseIn, user: User = Depends(get_current_user), db: Session = 
         info = verifier.verify(body.product_id, body.purchase_token, utc_now())
     except InvalidPurchase:
         raise HTTPException(status_code=422, detail="That purchase could not be verified.")
+    except StoreUnavailable:
+        raise HTTPException(status_code=503, detail="The store could not be reached. Try again in a moment.")
     try:
         service.record_purchase(db, user, info, body.purchase_token, verifier.name)
     except service.TokenBelongsToSomeoneElse:

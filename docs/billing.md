@@ -26,7 +26,7 @@ returns later days as `locked: true` (score 0, tithi and festivals still shown, 
 - `GET /v1/plans` (public): `{provider, plans: [{id, period_days, price_inr, trial_days}]}`. `provider` is `none`,
   `fake` or later `google`.
 - `GET /v1/me/subscription`: `{premium, plan, expires_at, auto_renewing, trial, provider}`.
-- `POST /v1/me/subscription` `{product_id: monthly|yearly, purchase_token}`: the server checks the token with the
+- `POST /v1/me/subscription` `{product_id: monthly|yearly (optional with Google), purchase_token}`: the server checks the token with the
   store; the app's word is not enough. The same token again changes nothing; a token already used by another account is
   409; a token the store does not know is 422; with no store configured it is 503.
 - `POST /v1/me/subscription/fake/cancel` and `/fake/expire`: test store only (404 otherwise).
@@ -41,10 +41,29 @@ once it ends.
 A purchase token `fake:<plan>:<trial|paid>:<anything>` is believed. **Anyone can make one, so the fake store must not
 be on in production with real users.** The default is `none`: purchases are refused.
 
-## To connect Google Play (needs you)
-1. Create the subscription products in Play Console: `monthly` (49 rupees) and `yearly` (399 rupees), each with a
-   7-day free trial. The app must be uploaded to at least internal testing before purchases work.
-2. Give a service account access to the Play Developer API (Play Console, API access) and set its JSON on Railway.
-3. Still to build: a `google` verifier that calls the Play Developer API (`purchases.subscriptionsv2.get`) with the
-   token, the app side using the Play billing library, and the notifications Google sends on renewal, cancellation
-   and refund (real-time developer notifications), so expiry and refunds are seen without the app being open.
+## Google Play (`BILLING_PROVIDER=google`; built 2026-11-29, not yet tried against the real Play Console)
+- **Verifier** (`billing/google_play.py`): reads the purchase token from the Play Developer API
+  (`purchases.subscriptionsv2.get`) with a service account. The plan is the base plan id (`monthly` or `yearly`) and must
+  match what the app said; the expiry and auto-renewal come from Google. Active, cancelled (access to the end) and grace
+  period give access; on hold, paused and expired do not; pending is refused. A new purchase is acknowledged here
+  (Google refunds an unacknowledged purchase after three days). Google not knowing the token is `422`; Google not
+  reachable or the credentials missing is `503`.
+- **Real-time notifications** (`api/google_billing_routes.py`, `POST /v1/billing/google/notifications`): Pub/Sub push,
+  signed by the service account named in `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT` for the audience
+  `GOOGLE_PLAY_RTDN_AUDIENCE`; off (404) until both are set. A notification only says something changed: the server asks
+  Google again and updates the expiry, the renewal flag, or ends access at once on a refund (type 12). Notifications for
+  purchases we do not have are ignored. If Google cannot be asked the push returns 503 and Pub/Sub retries.
+- **Settings:** `GOOGLE_PLAY_PACKAGE_NAME` (default `com.consumers.astrodaily`), `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`,
+  `GOOGLE_PLAY_RTDN_AUDIENCE`, `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT`.
+- **No trial** is read from Google for now (`trial` is always false).
+
+## To go live (needs you)
+1. Play Console: create the app, then one subscription `premium` with two base plans whose ids are exactly `monthly`
+   (49 rupees, monthly renewal) and `yearly` (399 rupees, yearly renewal). Activate both.
+2. Google Cloud: a service account; in Play Console, Setup, API access, link the project and give that account
+   "View financial data" and "Manage orders and subscriptions". Put its JSON key in `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`.
+3. Real-time notifications: in Play Console, Monetisation setup, set a Pub/Sub topic; add a push subscription to
+   `https://<backend>/v1/billing/google/notifications` with authentication as a service account, and set
+   `GOOGLE_PLAY_RTDN_AUDIENCE` (the same URL) and `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT` (that account's e-mail).
+4. Upload a build with the billing library to internal testing, add yourself as a licence tester, then set
+   `BILLING_PROVIDER=google` on Railway.
