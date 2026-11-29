@@ -53,13 +53,14 @@ class Task:
 
 TASKS: dict[str, Task] = {t.id: t for t in (
     Task("travel", WED_THU_FRI, TUE_SAT,
-         frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, HASTA, ANURADHA, REVATI}), rikta=True, pitru=True),
+         frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, PUSHYA, HASTA, ANURADHA, SHRAVANA, DHANISHTA, REVATI}),
+         rikta=True, pitru=True),
     Task("business", WED_THU_FRI,
          frozenset(), frozenset({ROHINI, PUSHYA, HASTA, CHITRA, SWATI, MRIGASHIRA, ANURADHA, REVATI}), pitru=True),
     Task("vehicle", WED_THU_FRI, TUE_SAT,
          frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, PUSHYA, HASTA, CHITRA, ANURADHA, SHRAVANA, DHANISHTA, REVATI}),
          nakshatra_required=True, rikta=True, adhika=True, pitru=True),
-    Task("housewarming", WED_THU_FRI, frozenset({2}),
+    Task("housewarming", WED_THU_FRI, frozenset({0, 2}),
          frozenset({ROHINI, MRIGASHIRA, UTTARA_PHALGUNI, CHITRA, ANURADHA, UTTARA_ASHADHA, UTTARA_BHADRAPADA, REVATI}),
          nakshatra_required=True, rikta=True, adhika=True, chaturmas=True, kharmas=True, asta=True),
     Task("property", WED_THU_FRI, TUE_SAT,
@@ -286,8 +287,10 @@ def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str) ->
         Slot(s.en, s.hi, s.start, s.end, s.nature or "neutral", CHOGHADIYA_MEANING[s.en], s.start >= sunset)
         for s in pan["choghadiya"]
     ]
-    spans = [Span(k, pan[k].en, pan[k].hi, pan[k].start, pan[k].end) for k in ("rahu_kaal", "yamaganda", "gulika_kaal", "abhijit")]
     vara = (day.weekday() + 1) % 7
+    # Abhijit is left out on Wednesday: Drik Panchang calls it malefic that day and many schools do not count it.
+    keys = ("rahu_kaal", "yamaganda", "gulika_kaal") + (() if vara == 3 else ("abhijit",))
+    spans = [Span(k, pan[k].en, pan[k].hi, pan[k].start, pan[k].end) for k in keys]
     length = (sunset - pan["sunrise"]) / 15
     muhurtas = [
         DayMuhurta(i + 1, en, hi, pan["sunrise"] + length * i, pan["sunrise"] + length * (i + 1),

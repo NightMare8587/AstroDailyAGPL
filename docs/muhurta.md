@@ -18,7 +18,9 @@ the 15 daytime muhurtas, and the task's verdict for that day. The app works out 
   inauspicious, the rest auspicious; Vidhi not on Monday or Friday, Aryaman not on Sunday). **The sources disagree.** Drik
   Panchang's own list (read 2026-11-29) names Uraga, Ambu, Brahma, Indra, Indragni and Daitya in slots 2, 6, 9, 10, 11 and
   12, and the Atharvaveda-Jyotisha list as quoted by Kane differs again and puts Abhijit 8th. No source gave a deity or a
-  use for each muhurta, so none is shown. Abhijit is still shown under special times, at the same hour as the 8th slot.
+  use for each muhurta, so none is shown. Abhijit is still shown under special times, at the same hour as the 8th slot, except on Wednesday, when it is
+  left out (Drik Panchang: "not suitable on Wednesday as it forms a malefic Muhurta"; astromedha: many schools do not
+  count it that day).
   A reviewer should choose one list.
 
 ## Tasks
@@ -35,10 +37,10 @@ favourable weekday, tithi, nakshatra and choghadiya (Amrit, Shubh or Labh). A da
 ## The rule sets (only what two or more sources agreed on)
 | | Favourable weekdays | Avoided weekdays | Favourable nakshatras | Nakshatra required | Other bans |
 |---|---|---|---|---|---|
-| Travel | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Hasta, Anuradha, Revati | no | Rikta tithis, Pitru Paksha |
+| Travel | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Pushya, Hasta, Anuradha, Shravana, Dhanishta, Revati | no | Rikta tithis, Pitru Paksha |
 | Business | Wed, Thu, Fri | none | Rohini, Pushya, Hasta, Chitra, Swati, Mrigashira, Anuradha, Revati | no | Pitru Paksha |
 | Vehicle | Wed, Thu, Fri | Tue, Sat | Ashwini, Mrigashira, Punarvasu, Pushya, Hasta, Chitra, Anuradha, Shravana, Dhanishta, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
-| Housewarming | Wed, Thu, Fri | Tue | Rohini, Mrigashira, Uttara Phalguni, Chitra, Anuradha, Uttara Ashadha, Uttara Bhadrapada, Revati | yes | Rikta tithis, adhika month, Chaturmas, Kharmas, Venus or Jupiter set |
+| Housewarming | Wed, Thu, Fri | Sun, Tue | Rohini, Mrigashira, Uttara Phalguni, Chitra, Anuradha, Uttara Ashadha, Uttara Bhadrapada, Revati | yes | Rikta tithis, adhika month, Chaturmas, Kharmas, Venus or Jupiter set |
 | Property | Wed, Thu, Fri | Tue, Sat | Rohini, Uttara Phalguni, Uttara Ashadha, Uttara Bhadrapada, Mrigashira, Anuradha, Revati | yes | Rikta tithis, adhika month, Pitru Paksha |
 
 For all tasks: Amavasya is avoided; favourable tithis are Shukla Dwitiya, Tritiya, Panchami, Saptami and Dashami. Rikta
@@ -55,8 +57,8 @@ author or text. No classical text could be read.
 
 ## Where the sources disagree (and what was decided)
 - Weekdays: a day counts as favourable or avoided only where at least two sources agree. Business has no avoided weekday
-  (only vedicfeed says Tue and Sat). Housewarming avoids only Tuesday (Drik never shows Tue; Saturday is available on Drik
-  and avoided by astromedha).
+  (only vedicfeed says Tue and Sat). Housewarming avoids Sunday and Tuesday (Drik labels both "Prohibited Weekday for Griha Pravesh" on every such date
+  in 2026; Saturday is available on Drik and avoided by astromedha).
 - Nakshatras: each list keeps nakshatras named by two or more sources. Names from one source only are left out:
   Swati, Rohini, Shatabhisha, Jyeshtha for vehicles (Drik only), Bharani, Krittika, Ardra, Ashlesha, Jyeshtha, Mula as
   "avoid" for travel (dekhopanchang only).
@@ -79,3 +81,27 @@ afternoon, after an evening Rikta tithi, and this engine uses daylight only). It
 astromedha and dekhopanchang but not by Drik) and 25 (Punarvasu all day; Drik calls its muhurat "too late in the night"
 for a reason not found). All of Drik's prohibited weekdays and tithis are ruled out here too. This is pinned in
 `tests/test_muhurta.py`.
+
+## Review of 2026-11-29 (a reviewer's notes, checked against a second source before anything was changed)
+Changed: travel now accepts Pushya, Shravana and Dhanishta (dekhopanchang and astrobix both list them); housewarming
+avoids Sunday (Drik Panchang); Abhijit is not shown on Wednesday (Drik Panchang, astromedha).
+
+Not changed, with the reason:
+- Travel: avoid the 6th, 8th and 12th tithis, Shukla Pratipada, Purnima and Amavasya. Only the reviewer's reading of
+  Muhurta Cintamani 11.9 says so. Astrobix and dekhopanchang give no such rule (dekhopanchang bans only Rikta) and a
+  Char Dham guide calls Purnima one of the most auspicious tithis for a pilgrimage. Needs a printed edition.
+- Travel by direction (Muhurta Cintamani 11.10) and the birth-star (Tara) check: real in the texts but they need the
+  direction and the person's birth star, so they would be new features, not corrections.
+- Business: the reviewer says Muhurta Cintamani 2.17 names Rikta tithis and Tuesday for trade. Not confirmed by a second
+  source here; the current rules stay until a Jyotish reviewer rules on them.
+- Vehicle purchase versus a first journey in the vehicle, and the property rule set (the reviewer says Drik prefers
+  Thursday and Friday and lists Mula, Purva Ashadha, Punarvasu and Purva Bhadrapada). Property has not been compared
+  with Drik yet.
+- Weekday exclusions for the 15 muhurtas as given in Muhurta Cintamani 6.54 and Narada Samhita 9, which differ from the
+  Vidhi and Aryaman rules used here. Praśna Mārga (Raman) is a named source for this list's names and its seven
+  inauspicious slots.
+- Times are found in 15-minute steps, so a window can be off by up to 15 minutes; exact boundaries are a separate fix.
+- Place: the home city (else the birth place) is used, not the place of the event.
+
+The day rating is the app's own indicative score, and Choghadiya is a regional tradition (mainly western India), not a
+rule of the classical texts. The app says so under the Muhurta page.

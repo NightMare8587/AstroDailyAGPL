@@ -52,9 +52,10 @@ def test_tuesday_and_saturday_are_avoided_for_a_vehicle_but_not_for_business():
     assert any(d.rating != "avoid" for d in month("business", date(2026, 12, 1)) if d.date.weekday() == 1)
 
 
-def test_housewarming_avoids_tuesday_only_among_the_weekdays():
+def test_housewarming_avoids_sunday_and_tuesday_among_the_weekdays():
     days = {d.date: d for d in month("housewarming", date(2027, 1, 18), 14)}
     assert "weekday is avoided" in reasons(days[date(2027, 1, 19)])  # a Tuesday
+    assert "weekday is avoided" in reasons(days[date(2027, 1, 24)])  # a Sunday (Drik Panchang: prohibited weekday)
     assert "weekday is avoided" not in reasons(days[date(2027, 1, 23)])  # a Saturday
 
 
@@ -188,6 +189,18 @@ def test_day_detail_has_the_panchang_pieces_and_the_task_verdict(api, fake_store
     assert close(m[0]["start"], d["sunrise"]) and close(m[-1]["end"], d["sunset"])  # the daytime is split into 15 parts
     assert m[7]["name"]["en"] == "Vidhi" and m[7]["nature"] == "bad"  # 4 December 2026 is a Friday
     assert m[2]["nature"] == "good" and m[0]["nature"] == "bad"
+
+
+def test_travel_accepts_pushya_shravana_and_dhanishta():
+    from astrodaily.calc.muhurta import DHANISHTA, PUSHYA, SHRAVANA
+    assert {PUSHYA, SHRAVANA, DHANISHTA} <= TASKS["travel"].good_nakshatras
+
+
+def test_abhijit_is_not_shown_on_wednesday():
+    from astrodaily.calc.muhurta import day_detail
+    keys = lambda d: [s.key for s in day_detail("travel", d, *DELHI).spans]
+    assert "abhijit" not in keys(date(2026, 12, 2))  # a Wednesday
+    assert "abhijit" in keys(date(2026, 12, 3))
 
 
 def test_the_15_muhurtas_cover_the_daytime_and_follow_the_weekday_exceptions():
