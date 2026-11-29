@@ -10,5 +10,43 @@
     "licence": "CC0",
     "source_url": "https://freesound.org/s/856405/",
     "sort": 1
+  },
+  {
+    "slug": "ocean-waves",
+    "scene": "calm",
+    "art": "ocean",
+    "title_en": "Ocean",
+    "title_hi": "सागर",
+    "url": "https://raw.githubusercontent.com/NightMare8587/AstroDailyAGPL/main/audio/premium/4091492fb69ebdbe582cfebf.mp3",
+    "premium": true,
+    "licence": "CC0",
+    "source_url": "https://freesound.org/s/156598/",
+    "sort": 2
+  },
+  {
+    "slug": "forest-park",
+    "scene": "focus",
+    "art": "forest",
+    "title_en": "Forest",
+    "title_hi": "जंगल",
+    "url": "https://raw.githubusercontent.com/NightMare8587/AstroDailyAGPL/main/audio/premium/6f226b1679d848145ca401ed.mp3",
+    "premium": true,
+    "licence": "CC-BY-4.0",
+    "source_url": "https://freesound.org/s/810338/",
+    "sort": 3,
+    "credit": "Park forest by klankbeeld (freesound.org), CC BY 4.0"
+  },
+  {
+    "slug": "nature-ambiance",
+    "scene": "calm",
+    "art": "nature",
+    "title_en": "Nature",
+    "title_hi": "प्रकृति",
+    "url": "https://raw.githubusercontent.com/NightMare8587/AstroDailyAGPL/main/audio/premium/c71b2ca60a0fd339061f4310.mp3",
+    "premium": true,
+    "licence": "CC-BY-4.0",
+    "source_url": "https://freesound.org/s/656124/",
+    "sort": 4,
+    "credit": "Nature Ambiance by ItsTheGoodstuff (freesound.org), CC BY 4.0"
   }
 ]
