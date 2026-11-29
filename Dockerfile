@@ -11,5 +11,6 @@ RUN apt-get update \
  && apt-get purge -y --auto-remove g++ libc6-dev \
  && rm -rf /var/lib/apt/lists/*
 ENV PORT=8000
-# Apply database migrations when DATABASE_URL is set, then start the API.
-CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then alembic upgrade head; fi; exec uvicorn astrodaily.main:app --host 0.0.0.0 --port ${PORT}"]
+# Apply database migrations when DATABASE_URL is set, load the Sounds library from SOUNDS_IMPORT_URL when both are set
+# (a failure there is only logged: the API still starts), then start the API.
+CMD ["sh", "-c", "if [ -n \"$DATABASE_URL\" ]; then alembic upgrade head; if [ -n \"$SOUNDS_IMPORT_URL\" ]; then python -m astrodaily.tools.import_sounds \"$SOUNDS_IMPORT_URL\" || echo 'sounds import failed'; fi; fi; exec uvicorn astrodaily.main:app --host 0.0.0.0 --port ${PORT}"]

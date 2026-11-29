@@ -1,15 +1,17 @@
 """Load the Sounds library from a JSON file into the database.
 
-    python -m astrodaily.tools.import_sounds <file.json> [--check]
+    python -m astrodaily.tools.import_sounds <file.json or https address> [--check]
 
 The file is a JSON list of {"slug", "scene", "title_en", "title_hi", "url", "premium", "licence", "source_url",
 "art"(optional, default nature), "credit"(optional), "sort"(optional)}. Only licences that allow use in a paid app are accepted, and a CC-BY
 track must carry its credit line. Nothing is written if any row fails. Tracks missing from the file are marked
-``retired`` (not deleted).
+``retired`` (not deleted). On Railway the start command runs this with $SOUNDS_IMPORT_URL, so pushing
+``audio/sounds-import.json`` and redeploying loads the library.
 """
 import argparse
 import json
 import sys
+import urllib.request
 from pathlib import Path
 
 from sqlalchemy import create_engine, select
@@ -79,12 +81,19 @@ def upsert(session: Session, rows: list[dict]) -> dict[str, int]:
     return {"added": added, "updated": updated, "retired": retired}
 
 
+def read_source(source: str) -> str:
+    if source.startswith("https://"):
+        with urllib.request.urlopen(source, timeout=20) as r:
+            return r.read().decode("utf-8")
+    return Path(source).read_text(encoding="utf-8")
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("file", type=Path)
+    ap.add_argument("file", help="a JSON file, or an https address of one")
     ap.add_argument("--check", action="store_true", help="validate only")
     args = ap.parse_args(argv)
-    rows = json.loads(args.file.read_text(encoding="utf-8"))
+    rows = json.loads(read_source(args.file))
     if not isinstance(rows, list):
         raise SystemExit("expected a JSON list")
     problems = check(rows)

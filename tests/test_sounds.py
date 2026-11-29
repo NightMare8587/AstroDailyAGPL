@@ -94,3 +94,25 @@ def test_import_adds_updates_and_retires(client):
         db.commit()
         status = {t.slug: t.status for t in db.query(SoundTrack)}
     assert status == {"rain": "live", "ocean": "retired"}
+
+
+def test_import_reads_an_https_address(monkeypatch):
+    import io
+    import json
+
+    seen = []
+
+    class Reply(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def fake_open(url, timeout):
+        seen.append(url)
+        return Reply(json.dumps([GOOD]).encode())
+
+    monkeypatch.setattr(import_sounds.urllib.request, "urlopen", fake_open)
+    assert import_sounds.check(json.loads(import_sounds.read_source("https://x.example/s.json"))) == []
+    assert seen == ["https://x.example/s.json"]
