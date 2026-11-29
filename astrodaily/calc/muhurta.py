@@ -88,6 +88,61 @@ class Reason:
     hi: str
 
 
+# What each choghadiya is traditionally said to suit. Draft wording of the common convention (it varies by region).
+CHOGHADIYA_MEANING: dict[str, Reason] = {
+    "Amrit": Reason("Best time: good for almost any worthwhile work", "सर्वोत्तम समय: लगभग हर शुभ कार्य के लिए"),
+    "Shubh": Reason("Blessed time: good for puja, family events and new beginnings", "शुभ समय: पूजा, पारिवारिक कार्य और नई शुरुआत के लिए"),
+    "Labh": Reason("Good for business, trade and gain", "व्यापार, लेन-देन और लाभ के लिए अच्छा"),
+    "Char": Reason("Fair: suits travel and movement", "सामान्य: यात्रा और आवागमन के लिए"),
+    "Udveg": Reason("Restless: avoid starting anything important", "अशांत: कोई महत्वपूर्ण काम शुरू न करें"),
+    "Kaal": Reason("Avoid: not a time for new starts", "टालें: नई शुरुआत का समय नहीं"),
+    "Rog": Reason("Avoid: disputes and illness are linked with it", "टालें: विवाद और रोग से जुड़ा माना जाता है"),
+}
+
+
+@dataclass(frozen=True)
+class Slot:
+    en: str
+    hi: str
+    start: datetime
+    end: datetime
+    nature: str  # good, neutral, bad
+    meaning: Reason
+    night: bool
+
+
+# The 15 muhurtas of the day, from sunrise: (English, Devanagari, auspicious, weekdays on which it is not, Sunday = 0).
+# Draft: the common modern list (Wikipedia and the ISKCON astro tables). Drik Panchang's list differs in six names
+# (Uraga, Ambu, Brahma, Indra, Indragni, Daitya), and the Atharvaveda-Jyotisha list is different again.
+DAY_MUHURTAS: tuple[tuple[str, str, bool, frozenset[int]], ...] = (
+    ("Rudra", "रुद्र", False, frozenset()), ("Ahi", "आहि", False, frozenset()), ("Mitra", "मित्र", True, frozenset()),
+    ("Pitru", "पितृ", False, frozenset()), ("Vasu", "वसु", True, frozenset()), ("Varaha", "वाराह", True, frozenset()),
+    ("Vishvedeva", "विश्वेदेवा", True, frozenset()), ("Vidhi", "विधि", True, frozenset({1, 5})),
+    ("Satamukhi", "सतमुखी", True, frozenset()), ("Puruhuta", "पुरुहूत", False, frozenset()),
+    ("Vahini", "वाहिनी", False, frozenset()), ("Naktancara", "नक्तनकरा", False, frozenset()),
+    ("Varuna", "वरुण", True, frozenset()), ("Aryaman", "अर्यमन्", True, frozenset({0})), ("Bhaga", "भग", False, frozenset()),
+)
+
+
+@dataclass(frozen=True)
+class DayMuhurta:
+    number: int  # 1..15
+    en: str
+    hi: str
+    start: datetime
+    end: datetime
+    nature: str  # good or bad
+
+
+@dataclass(frozen=True)
+class Span:
+    key: str   # rahu_kaal, yamaganda, gulika_kaal, abhijit
+    en: str
+    hi: str
+    start: datetime
+    end: datetime
+
+
 @dataclass(frozen=True)
 class MuhurtaWindow:
     start: datetime
@@ -206,3 +261,42 @@ def evaluate_range(task_id: str, first: date, days: int, lat: float, lon: float,
     ZoneInfo(tz_name)  # fail early on a bad zone
     months = _Months()
     return [evaluate_day(task, first + timedelta(days=n), lat, lon, tz_name, months) for n in range(days)]
+
+
+@dataclass
+class DayDetail:
+    date: date
+    timezone: str
+    sunrise: datetime
+    sunset: datetime
+    tithi: Reason
+    paksha: str
+    nakshatra: Reason
+    choghadiya: list[Slot]
+    spans: list[Span]
+    muhurtas: list[DayMuhurta]
+    task: MuhurtaDay
+
+
+def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str) -> DayDetail:
+    """One day in full: the panchang pieces people look up (choghadiya, Rahu Kaal and the rest) and the task's verdict."""
+    pan = compute_panchang(day, lat, lon, tz_name)
+    sunset = pan["sunset"]
+    slots = [
+        Slot(s.en, s.hi, s.start, s.end, s.nature or "neutral", CHOGHADIYA_MEANING[s.en], s.start >= sunset)
+        for s in pan["choghadiya"]
+    ]
+    spans = [Span(k, pan[k].en, pan[k].hi, pan[k].start, pan[k].end) for k in ("rahu_kaal", "yamaganda", "gulika_kaal", "abhijit")]
+    vara = (day.weekday() + 1) % 7
+    length = (sunset - pan["sunrise"]) / 15
+    muhurtas = [
+        DayMuhurta(i + 1, en, hi, pan["sunrise"] + length * i, pan["sunrise"] + length * (i + 1),
+                   "good" if good and vara not in off else "bad")
+        for i, (en, hi, good, off) in enumerate(DAY_MUHURTAS)
+    ]
+    t = pan["tithi"]
+    return DayDetail(
+        date=day, timezone=tz_name, sunrise=pan["sunrise"], sunset=sunset,
+        tithi=Reason(t.en, t.hi), paksha=t.extra["paksha"], nakshatra=Reason(pan["nakshatra"].en, pan["nakshatra"].hi),
+        choghadiya=slots, spans=spans, muhurtas=muhurtas, task=evaluate_day(TASKS[task_id], day, lat, lon, tz_name),
+    )

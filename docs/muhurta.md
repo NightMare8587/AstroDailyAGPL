@@ -5,6 +5,22 @@ A paying feature. `GET /v1/me/muhurta?task=&start=&days=` (402 for a free accoun
 avoided. The task ids are `travel`, `business`, `vehicle`, `housewarming` and `property`. Place: the person's home city, else their birth place. Code:
 `astrodaily/calc/muhurta.py`.
 
+## One day in full
+`GET /v1/me/muhurta/day?task=&date=` returns, for the page's chosen day: the tithi, paksha and nakshatra, the 16 choghadiya
+slots (8 by day, 8 by night, each good, fair or bad, with a one-line meaning), Rahu Kaal, Yamaganda, Gulika Kaal and Abhijit,
+the 15 daytime muhurtas, and the task's verdict for that day. The app works out "now" from the slot times.
+
+- **Choghadiya meanings** (`CHOGHADIYA_MEANING`) are short draft wording of the common convention (Amrit, Shubh, Labh good; Char
+  fair; Udveg, Kaal, Rog bad). Conventions vary by region.
+- **The 15 muhurtas** (`DAY_MUHURTAS`) split sunrise to sunset into 15 equal parts. The list used is the common modern one
+  (Wikipedia and the ISKCON astro tables): Rudra, Ahi, Mitra, Pitru, Vasu, Varaha, Vishvedeva, Vidhi, Satamukhi, Puruhuta,
+  Vahini, Naktancara, Varuna, Aryaman, Bhaga, with their labels (Rudra, Ahi, Pitru, Puruhuta, Vahini, Naktancara and Bhaga
+  inauspicious, the rest auspicious; Vidhi not on Monday or Friday, Aryaman not on Sunday). **The sources disagree.** Drik
+  Panchang's own list (read 2026-11-29) names Uraga, Ambu, Brahma, Indra, Indragni and Daitya in slots 2, 6, 9, 10, 11 and
+  12, and the Atharvaveda-Jyotisha list as quoted by Kane differs again and puts Abhijit 8th. No source gave a deity or a
+  use for each muhurta, so none is shown. Abhijit is still shown under special times, at the same hour as the 8th slot.
+  A reviewer should choose one list.
+
 ## Tasks
 Travel (start a journey), business (start a job or business, sign a deal), vehicle, housewarming (Griha Pravesh) and
 property (buy or register). "Housewarming" and "property" are separate because their rules differ.

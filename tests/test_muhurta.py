@@ -165,3 +165,47 @@ def test_needs_a_profile_for_the_place(api, fake_store):
     h = login(api, "noprofile")
     buy(api, h, token="fake:monthly:paid:np123456")
     assert get(api, h, task="travel").status_code == 404
+
+
+def test_day_detail_has_the_panchang_pieces_and_the_task_verdict(api, fake_store, paywall):
+    h = login(api)
+    profile(api, h)
+    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel"}).status_code == 402
+    buy(api, h)
+    r = api.get("/v1/me/muhurta/day", headers=h, params={"task": "vehicle", "date": "2026-12-04"})
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert d["date"] == "2026-12-04" and d["timezone"] == "Asia/Kolkata" and d["paksha"] == "krishna"
+    assert d["tithi"]["en"] == "Ekadashi" and d["nakshatra"]["hi"] == "हस्त"
+    assert len(d["choghadiya"]) == 16 and sum(not s["night"] for s in d["choghadiya"]) == 8
+    assert all(s["nature"] in ("good", "neutral", "bad") and s["meaning"]["en"] and s["meaning"]["hi"] for s in d["choghadiya"])
+    assert [s["key"] for s in d["spans"]] == ["rahu_kaal", "yamaganda", "gulika_kaal", "abhijit"]
+    assert d["task"]["rating"] == "best" and d["task"]["windows"]
+    m = d["muhurtas"]
+    assert [x["number"] for x in m] == list(range(1, 16)) and m[0]["name"]["en"] == "Rudra" and m[5]["name"]["en"] == "Varaha"
+    from datetime import datetime as dt
+    close = lambda a, b: abs((dt.fromisoformat(a) - dt.fromisoformat(b)).total_seconds()) < 1
+    assert close(m[0]["start"], d["sunrise"]) and close(m[-1]["end"], d["sunset"])  # the daytime is split into 15 parts
+    assert m[7]["name"]["en"] == "Vidhi" and m[7]["nature"] == "bad"  # 4 December 2026 is a Friday
+    assert m[2]["nature"] == "good" and m[0]["nature"] == "bad"
+
+
+def test_the_15_muhurtas_cover_the_daytime_and_follow_the_weekday_exceptions():
+    from astrodaily.calc.muhurta import day_detail
+    wed = day_detail("travel", date(2026, 12, 2), *DELHI)   # Wednesday: Vidhi and Aryaman are both fine
+    sun = day_detail("travel", date(2026, 11, 29), *DELHI)  # Sunday: Aryaman is not
+    mon = day_detail("travel", date(2026, 11, 30), *DELHI)  # Monday: Vidhi is not
+    assert wed.muhurtas[7].nature == "good" and wed.muhurtas[13].nature == "good"
+    assert sun.muhurtas[13].nature == "bad" and sun.muhurtas[7].nature == "good"
+    assert mon.muhurtas[7].nature == "bad"
+    gaps = [(b.start - a.end).total_seconds() for a, b in zip(wed.muhurtas, wed.muhurtas[1:])]
+    assert all(abs(g) < 1 for g in gaps) and len({round((m.end - m.start).total_seconds()) for m in wed.muhurtas}) == 1
+
+
+def test_day_detail_rejects_bad_input(api, fake_store):
+    h = login(api)
+    profile(api, h)
+    buy(api, h)
+    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "marriage"}).status_code == 422
+    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel", "date": "1700-01-01"}).status_code == 422
+    assert api.get("/v1/me/muhurta/day", params={"task": "travel"}).status_code == 401
