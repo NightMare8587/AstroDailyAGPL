@@ -55,6 +55,15 @@ curl -X POST https://<backend>/v1/admin/push -H "X-Admin-Key: $KEY" -H "Content-
 - Title up to 100 characters, body up to 500. The payload is `type: custom` and the `click_action`.
 - The same thing as a script, from inside the service: `python -m astrodaily.tools.send_push --title ... --body ... --click-action sounds --email me@example.com [--dry-run]`.
 
+## The extra messages (`notify/extras.py`)
+One switch (`extras_enabled`, on by default; "Tips and reminders" in the Me tab). At most ONE extra goes to a person per
+local day; the most important one that applies is chosen, then sent at its own time:
+1. birthday 10:00 (their birth date) 2. a new main or shorter life period (dasha) 10:00, 3. Full Moon, New Moon or
+Ekadashi 08:30, 4. the Moon enters their own sign 10:00 (first day only), 5. "ask the guide" on the day of a big planet
+change 18:00, 6. Sunday week preview 18:00 (names the best and slow day for Premium only; taps open the Calendar),
+7. bedtime sound nudge 21:30 (one evening in four), 8. evening "tomorrow at a glance" 20:00 (opens the Calendar).
+Logged under `x:<name>`, once per local day. The run is part of `send_notifications` (every 5 minutes).
+
 ## Privacy
 Lock screens are public: the message holds one suggestion line and a time window, no name, no birth details. The
 data payload is only `type`, `date`, `score`. The log keeps no message text.
@@ -67,5 +76,4 @@ data payload is only `type`, `date`, `score`. The log keeps no message text.
 3. The Flutter app registers its token after login and consent (`POST /v1/me/devices`).
 
 ## Not built yet
-Other message kinds (Rahu Kaal heads-up, special days, ingress alerts), quiet hours, per-kind switches,
-and delivery metrics.
+Quiet hours, a switch for each extra kind, and delivery metrics.

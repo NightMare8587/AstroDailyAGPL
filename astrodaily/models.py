@@ -4,7 +4,7 @@ from datetime import date, datetime, time, timezone
 from sqlalchemy import (
     CheckConstraint, Text, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, JSON, SmallInteger, String, Time, UniqueConstraint, Uuid,
 )
-from sqlalchemy import false
+from sqlalchemy import false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -252,6 +252,8 @@ class NotificationPrefs(Base):
     daily_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     daily_time: Mapped[time] = mapped_column(Time, default=time(7, 30))  # local time at the user's city
     transit_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false())
+    # birthday, new life period, Moon days, week preview, evening "tomorrow", sound nudge: at most one a day
+    extras_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")
