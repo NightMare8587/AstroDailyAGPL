@@ -97,6 +97,7 @@ def test_week_preview_names_days_only_for_paying_users(db, monkeypatch):
     s = FakeSender()
     run(db, s, at(11, 9, 18, 5))
     assert "Tap to see which days suit you" in s.calls[0][1].body
+    assert s.calls[0][1].data["click_action"] == "week"
     monkeypatch.setattr(extras, "is_premium", lambda user: True)
     db.query(NotificationLog).delete()
     db.commit()

@@ -60,7 +60,7 @@ One switch (`extras_enabled`, on by default; "Tips and reminders" in the Me tab)
 local day; the most important one that applies is chosen, then sent at its own time:
 1. birthday 10:00 (their birth date) 2. a new main or shorter life period (dasha) 10:00, 3. Full Moon, New Moon or
 Ekadashi 08:30, 4. the Moon enters their own sign 10:00 (first day only), 5. "ask the guide" on the day of a big planet
-change 18:00, 6. Sunday week preview 18:00 (names the best and slow day for Premium only; taps open the Calendar),
+change 18:00, 6. Sunday week preview 18:00 (names the best and slow day for Premium only; taps open the week screen),
 7. bedtime sound nudge 21:30 (one evening in four), 8. evening "tomorrow at a glance" 20:00 (opens the Calendar).
 Logged under `x:<name>`, once per local day. The run is part of `send_notifications` (every 5 minutes).
 

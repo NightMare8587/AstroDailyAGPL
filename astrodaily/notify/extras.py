@@ -206,7 +206,7 @@ def week_ahead(c: Ctx) -> Plan | None:
             body = _t("{b} looks best for you this week. Take {s} slowly. Tap to see all seven days.",
                       "इस हफ़्ते {b} आपके लिए सबसे अच्छा दिखता है। {s} को धीरे लें। सातों दिन देखने के लिए टैप करें।", c,
                       b=wd[best[1].weekday()], s=wd[slow[1].weekday()])
-    return Plan("x:week", time(18, 0), Push(title, body, {"type": "week", "click_action": "calendar"}))
+    return Plan("x:week", time(18, 0), Push(title, body, {"type": "week", "click_action": "week"}))
 
 
 # ------------------------------------------------------------------ bedtime and tomorrow
