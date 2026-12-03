@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from astrodaily.content import catalog as cat
 from astrodaily.models import (BirthProfile, DeviceToken, NotificationLog, NotificationPrefs, Place, User)
 from astrodaily.notify import dispatch
-from astrodaily.notify.message import MAX_BODY, daily_push
+from astrodaily.notify.message import MAX_BODY, daily_push, planet_push
 from astrodaily.notify.sender import FcmSender, LogSender, Push
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -276,7 +276,7 @@ def test_already_claimed_day_is_skipped(db):
 def test_one_broken_user_does_not_stop_the_run(db, monkeypatch):
     mk(db, sub="u1", device=TOKEN_A)
     mk(db, sub="u2", device=TOKEN_B)
-    real = dispatch.daily_push
+    real = dispatch.planet_push
     n = {"i": 0}
 
     def flaky(card, lang, **kw):
@@ -285,7 +285,7 @@ def test_one_broken_user_does_not_stop_the_run(db, monkeypatch):
             raise RuntimeError("bad card")
         return real(card, lang)
 
-    monkeypatch.setattr(dispatch, "daily_push", flaky)
+    monkeypatch.setattr(dispatch, "planet_push", flaky)
     s = FakeSender()
     r = run(db, s, at(7, 35))
     assert (r.sent, r.failed) == (1, 1) and r.errors == ["RuntimeError"]
@@ -306,7 +306,7 @@ def test_uses_user_language_and_library_wording(db):
             for c in ("dhruva", "chara", "kshipra", "mridu", "ugra", "tikshna", "mishra")]
     s = FakeSender()
     dispatch.run_once(db, s, cat.Catalog(rows), now=at(7, 35))
-    assert s.calls[0][1].title == "आपका आज का दिन"
+    assert s.calls[0][1].title.startswith("देखिए, आज ")  # "see how <planet> affects you today", in Hindi
 
 
 # ---------------------------------------------------------------- API
@@ -445,3 +445,49 @@ def test_logout_stops_messages_to_that_phone_and_signing_in_again_restores_them(
     r2 = client.post("/v1/auth/google", json={"id_token": "good-alice"}).json()
     h2 = {"Authorization": f"Bearer {r2['access_token']}"}
     assert client.post("/v1/me/devices", headers=h2, json={"token": TOKEN_A, "platform": "android"}).json()["active"] is True
+
+
+# ---------------------------------------------------------------- "see how <planet> affects you today"
+
+def areas(**scores):
+    names = {"career": "Career", "money": "Money", "relationships": "Relationships", "health": "Health and energy",
+             "mind": "Mind and learning"}
+    hi = {"career": "करियर", "money": "धन", "relationships": "संबंध", "health": "स्वास्थ्य और ऊर्जा", "mind": "मन और सीख"}
+    return [{"key": k, "name": {"en": names[k], "hi": hi[k]}, "score": v} for k, v in scores.items()]
+
+
+def test_planet_message_names_the_strongest_area_its_planet_and_where_a_tap_goes():
+    c = {"date": date(2025, 11, 5), "score": 4,
+         "areas": areas(career=3, money=3, relationships=3, health=3, mind=4)}
+    p = planet_push(c, "en")
+    assert p.title == "See how Mercury affects you today"
+    assert p.body == "Your mind and learning score today is 4 out of 5, led by Mercury (thinking and talking). Tap to see why."
+    assert p.data == {"type": "daily", "date": "2025-11-05", "score": "4", "click_action": "planet:mind"}
+    hi = planet_push(c, "hi")
+    assert "बुध" in hi.title and "4" in hi.body and "मन और सीख" in hi.body
+
+
+def test_planet_message_rotates_over_tied_areas_and_carries_no_birth_details():
+    tie = areas(career=3, money=3, relationships=3, health=3, mind=3)
+    seen = {planet_push({"date": date(2025, 11, d), "score": 3, "areas": tie}, "en").data["click_action"] for d in range(1, 11)}
+    assert len(seen) >= 3  # not the same planet every morning
+    p = planet_push({"date": date(2025, 11, 5), "score": 3, "areas": tie}, "en")
+    assert set(p.data) == {"type", "date", "score", "click_action"} and len(p.body) <= 140
+
+
+def test_planet_message_needs_areas():
+    assert planet_push({"date": date(2025, 11, 5), "score": 3, "areas": []}, "en") is None
+
+
+def test_the_morning_message_is_the_planet_one_with_a_birth_time_and_the_plain_one_without(db):
+    u = mk(db, sub="with")
+    mk(db, sub="without", device=TOKEN_B)
+    prof = db.scalar(select(BirthProfile).where(BirthProfile.user_id == db.scalar(select(User.id).where(User.google_sub == "without"))))
+    prof.birth_time = None
+    prof.moon_sign = 9
+    db.commit()
+    s = FakeSender()
+    run(db, s, at(7, 35))
+    by_token = {t: p for t, p in s.calls}
+    assert by_token[TOKEN_A].data["click_action"].startswith("planet:")
+    assert by_token[TOKEN_B].title == "Your day ahead" and "click_action" not in by_token[TOKEN_B].data

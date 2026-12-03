@@ -9,7 +9,7 @@ from ..models import DeviceToken, User, utcnow
 from .sender import Push, Sender
 
 # Where a tap can take the app (the app opens that screen). Nothing else is accepted.
-CLICK_ACTIONS = ("today", "chart", "ask", "sounds", "me", "premium")
+CLICK_ACTIONS = ("today", "chart", "ask", "sounds", "me", "premium", "sky")
 TITLE_MAX = 100
 BODY_MAX = 500
 

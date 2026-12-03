@@ -14,7 +14,7 @@ from ..content.apply import localize
 from ..content.catalog import Catalog
 from ..horoscope import service
 from ..models import BirthProfile, NotificationLog, NotificationPrefs, User, primary_profile, utcnow
-from .message import daily_push
+from .message import daily_push, planet_push
 from .sender import Sender
 
 log = logging.getLogger("astrodaily.notify")
@@ -107,7 +107,10 @@ def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None
             core = service.personal_card_core(profile, day, loc.latitude, loc.longitude, loc.timezone)
             card, _ = localize(service.with_location(core, loc), catalog, user.language,
                                f"profile:{profile.id}:{day}")
-            push = daily_push(card, user.language, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
+            # With a birth time, the morning message is "see how <planet> affects you today" (it opens that planet's
+            # card, which needs the birth time); without one, or if the card has no areas, the plain daily message.
+            push = (planet_push(card, user.language) if profile.birth_time is not None else None) or daily_push(
+                card, user.language, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
             outcomes = []
             for d in devices:
                 oc = sender.send(d.token, push)

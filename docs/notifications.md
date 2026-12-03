@@ -23,13 +23,24 @@ is dead is disabled. Four concurrent runs against Postgres sent exactly one mess
 
 `--dry-run` works out who would be messaged and writes and sends nothing.
 
+## The morning message: "see how <planet> affects you today"
+With a birth time, the daily message names the area of the day with the highest score and the planet behind it
+(Career: Saturn, Money: Jupiter, Relationships: Venus, Health and energy: Mars, Mind and learning: Mercury), for example
+"See how Saturn affects you today" / "Your career score today is 4 out of 5, led by Saturn (patience and hard work). Tap to see why."
+Ties are shared out over the days so the same planet does not come up every morning. A tap opens that planet's card in
+the app (`click_action` `planet:<area>`). Without a birth time (the cards need it) the plain "Your day ahead" message
+is sent. A free account can read only the Relationships card in full; a tap on another planet's card shows the lock.
+
 ## Planet change alerts (`notify/transit.py`)
 Sent at 09:00 local time on the day of the event, once per event (`notification_log.kind` is `tr:<planet>:<in|rx|dr>`),
 by the same `send_notifications` run. Events: Mars, Mercury, Jupiter, Venus, Saturn and Rahu (Ketu moves with it)
 changing sign, and Mars, Mercury, Jupiter, Venus and Saturn turning retrograde or direct. Sun and Moon are left out
 (a sign change every month or every two days is noise). The text names the planet, the sign and the house counted
 from the person's Moon sign; it gives no reading. Needs a birth profile (a Moon sign) and an active device.
-Draft: which planets to include, and the 09:00 time, are choices for the product owner.
+The text says what the event touches in plain words (the area of life, not the house number) and a tap opens the Sky page
+(`click_action` `sky`). The big events also get a **heads-up the morning before** (`notification_log.kind` `th:<planet>:<in|rx>`):
+every turn to retrograde, and sign changes of Jupiter, Saturn and Rahu (about eight a year). Draft: which planets to
+include, and the 09:00 time, are choices for the product owner.
 
 ## Hand-written messages (testing and announcements)
 `POST /v1/admin/push` with the header `X-Admin-Key: <ADMIN_API_KEY>`. The endpoint does not exist (404) until `ADMIN_API_KEY` is set on the server.

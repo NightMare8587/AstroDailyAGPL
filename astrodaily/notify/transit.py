@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..calc import zodiac
 from ..calc.transits import STATION_PLANETS, house_from, next_ingress, next_station, sign_at
+from ..content import plain
 from ..models import NotificationLog, NotificationPrefs, User, primary_profile, utcnow
 from .dispatch import RunResult, claim, user_location
 from .sender import Push, Sender
@@ -22,7 +23,8 @@ log = logging.getLogger("astrodaily.notify")
 SEND_AT = time(9, 0)  # local time of the morning message
 INGRESS_PLANETS = ("Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu")  # Ketu always moves with Rahu
 LOOK_BACK = timedelta(hours=26)  # events from yesterday can still be due for people far to the west
-LOOK_AHEAD = timedelta(hours=38)  # and tomorrow's for people far to the east
+LOOK_AHEAD = timedelta(hours=72)  # and tomorrow's for people far to the east (and the heads-up the day before)
+HEADS_UP_PLANETS = ("Jupiter", "Saturn", "Rahu")  # their sign changes get a heads-up; so does every turn to retrograde
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,15 @@ class Event:
     @property
     def log_kind(self) -> str:  # NotificationLog.kind is 16 characters at most
         return f"tr:{self.planet[:3]}:{self.kind}"
+
+    @property
+    def heads_up_kind(self) -> str:
+        return f"th:{self.planet[:3]}:{self.kind}"
+
+    @property
+    def has_heads_up(self) -> bool:
+        """The big ones get a message the day before as well: every retrograde start, and the slow planets' sign changes."""
+        return self.kind == "rx" or (self.kind == "in" and self.planet in HEADS_UP_PLANETS)
 
 
 def events_between(start: datetime, end: datetime) -> list[Event]:
@@ -55,34 +66,53 @@ def events_between(start: datetime, end: datetime) -> list[Event]:
     return sorted(out, key=lambda e: e.when)
 
 
-ORDINAL_EN = {1: "1st", 2: "2nd", 3: "3rd"}
-ORDINAL_HI = {1: "पहले", 2: "दूसरे", 3: "तीसरे", 4: "चौथे", 5: "पाँचवें", 6: "छठे", 7: "सातवें", 8: "आठवें",
-              9: "नौवें", 10: "दसवें", 11: "ग्यारहवें", 12: "बारहवें"}
+TAP = {"en": "Tap to see what it may mean for you.", "hi": "आपके लिए इसका क्या मतलब हो सकता है, देखने के लिए टैप करें।"}
 
 TITLE = {
-    "in": ("{planet} changes sign today", "{planet} आज राशि बदलता है"),
+    "in": ("{planet} moves into {sign} today", "{planet} आज {sign} में जाता है"),
     "rx": ("{planet} turns retrograde today", "{planet} आज वक्री होता है"),
     "dr": ("{planet} turns direct today", "{planet} आज मार्गी होता है"),
 }
+HEADS_UP_TITLE = {
+    "in": ("Tomorrow: {planet} moves into {sign}", "कल: {planet} {sign} में जाता है"),
+    "rx": ("Tomorrow: {planet} turns retrograde", "कल: {planet} वक्री होता है"),
+}
+# What it touches, in plain words: the area of life the new sign is (counted from the person's Moon sign).
+BODY = {
+    "in": ("It touches the part of your life about {area}.", "यह आपके जीवन के उस हिस्से को छूता है जो {area} से जुड़ा है।"),
+    "rx": ("A time to slow down and take a second look around {area}.", "धीमे होने और {area} के आसपास दोबारा नज़र डालने का समय।"),
+    "dr": ("Things around {area} pick up pace again.", "{area} से जुड़ी बातें फिर रफ़्तार पकड़ती हैं।"),
+}
+
+
+def _words(event: Event, moon_sign: int, lang: str) -> tuple[str, str, str]:
+    """(planet, sign, area) in the language."""
+    i = 0 if lang == "en" else 1
+    return (zodiac.PLANET_NAMES[event.planet][i], zodiac.SIGNS[event.sign - 1][i],
+            plain.HOUSE_AREA[house_from(event.sign, moon_sign)][i])
 
 
 def transit_push(event: Event, moon_sign: int, lang: str) -> Push:
-    """The lock screen is public: planet, sign and house only, nothing about the person."""
+    """The lock screen is public: planet, sign and an area of life only, nothing about the person. A tap opens the Sky page."""
     i = 0 if lang == "en" else 1
-    planet = zodiac.PLANET_NAMES[event.planet][i]
-    sign = zodiac.SIGNS[event.sign - 1][i]
-    house = house_from(event.sign, moon_sign)
-    title = TITLE[event.kind][i].format(planet=planet)
-    if lang == "en":
-        n = ORDINAL_EN.get(house, f"{house}th")
-        verb = "enters" if event.kind == "in" else "is in"
-        extra = f" Ketu moves to {zodiac.SIGNS[(event.sign + 5) % 12][0]}." if event.planet == "Rahu" else ""
-        body = f"{planet} {verb} {sign}, your {n} house from your Moon sign.{extra}"
-    else:
-        verb = "में प्रवेश करता है" if event.kind == "in" else "में है"
-        extra = f" केतु {zodiac.SIGNS[(event.sign + 5) % 12][1]} में जाता है।" if event.planet == "Rahu" else ""
-        body = f"{planet} {sign} {verb}, आपकी चंद्र राशि से {ORDINAL_HI[house]} भाव में।{extra}"
-    return Push(title=title, body=body, data={"type": "transit", "planet": event.planet, "event": event.kind})
+    planet, sign, area = _words(event, moon_sign, lang)
+    extra = ""
+    if event.planet == "Rahu":
+        ketu = zodiac.SIGNS[(event.sign + 5) % 12][i]
+        extra = f" Ketu moves to {ketu}." if lang == "en" else f" केतु {ketu} में जाता है।"
+    body = f"{BODY[event.kind][i].format(area=area)}{extra} {TAP[lang]}"
+    return Push(title=TITLE[event.kind][i].format(planet=planet, sign=sign), body=body,
+                data={"type": "transit", "planet": event.planet, "event": event.kind, "click_action": "sky"})
+
+
+def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
+    """The day before a big event: what is coming and where it lands for this person."""
+    i = 0 if lang == "en" else 1
+    planet, sign, area = _words(event, moon_sign, lang)
+    body = (f"It touches the part of your life about {area}. {TAP[lang]}" if lang == "en"
+            else f"यह आपके जीवन के उस हिस्से को छूता है जो {area} से जुड़ा है। {TAP[lang]}")
+    return Push(title=HEADS_UP_TITLE[event.kind][i].format(planet=planet, sign=sign), body=body,
+                data={"type": "transit_soon", "planet": event.planet, "event": event.kind, "click_action": "sky"})
 
 
 def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
@@ -109,40 +139,45 @@ def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, m
             out.skipped += 1
             continue
         for event in events:
-            day = event.when.astimezone(tz).date()
-            due = datetime.combine(day, SEND_AT, tzinfo=tz)
-            if not timedelta(0) <= local_now - due <= timedelta(minutes=max_late_minutes):
-                continue
-            if dry_run:
-                already = db.scalar(select(NotificationLog.id).where(
-                    NotificationLog.user_id == user.id, NotificationLog.kind == event.log_kind,
+            event_day = event.when.astimezone(tz).date()
+            # (log tag, the local day it goes out, the text): the day itself, and for the big ones the day before too.
+            sends = [(event.log_kind, event_day, transit_push)]
+            if event.has_heads_up:
+                sends.append((event.heads_up_kind, event_day - timedelta(days=1), heads_up_push))
+            for kind, day, build in sends:
+                due = datetime.combine(day, SEND_AT, tzinfo=tz)
+                if not timedelta(0) <= local_now - due <= timedelta(minutes=max_late_minutes):
+                    continue
+                if dry_run:
+                    already = db.scalar(select(NotificationLog.id).where(
+                        NotificationLog.user_id == user.id, NotificationLog.kind == kind,
+                        NotificationLog.local_date == day))
+                    out.sent += already is None
+                    out.skipped += already is not None
+                    continue
+                if not claim(db, user, day, kind):
+                    out.skipped += 1
+                    continue
+                db.commit()  # the claim is durable before anything is sent
+                ok = False
+                try:
+                    push = build(event, moon_sign, user.language)
+                    outcomes = []
+                    for d in devices:
+                        oc = sender.send(d.token, push)
+                        outcomes.append(oc)
+                        if oc == "dead_token":
+                            d.disabled_at = utcnow()
+                            out.devices_disabled += 1
+                    ok = "ok" in outcomes
+                except Exception as exc:  # one bad user must not stop the run
+                    out.errors.append(type(exc).__name__)
+                    log.exception("transit notification failed")
+                row = db.scalar(select(NotificationLog).where(
+                    NotificationLog.user_id == user.id, NotificationLog.kind == kind,
                     NotificationLog.local_date == day))
-                out.sent += already is None
-                out.skipped += already is not None
-                continue
-            if not claim(db, user, day, event.log_kind):
-                out.skipped += 1
-                continue
-            db.commit()  # the claim is durable before anything is sent
-            ok = False
-            try:
-                push = transit_push(event, moon_sign, user.language)
-                outcomes = []
-                for d in devices:
-                    oc = sender.send(d.token, push)
-                    outcomes.append(oc)
-                    if oc == "dead_token":
-                        d.disabled_at = utcnow()
-                        out.devices_disabled += 1
-                ok = "ok" in outcomes
-            except Exception as exc:  # one bad user must not stop the run
-                out.errors.append(type(exc).__name__)
-                log.exception("transit notification failed")
-            row = db.scalar(select(NotificationLog).where(
-                NotificationLog.user_id == user.id, NotificationLog.kind == event.log_kind,
-                NotificationLog.local_date == day))
-            row.status = "sent" if ok else "failed"
-            db.commit()
-            out.sent += ok
-            out.failed += not ok
+                row.status = "sent" if ok else "failed"
+                db.commit()
+                out.sent += ok
+                out.failed += not ok
     return out

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from astrodaily.calc.transits import next_station
 from astrodaily.models import NotificationLog, NotificationPrefs
 from astrodaily.notify import transit
-from astrodaily.notify.transit import Event, events_between, run_transit_once, transit_push
+from astrodaily.notify.transit import Event, events_between, heads_up_push, run_transit_once, transit_push
 from test_notifications import FakeSender, IST, db, mk  # noqa: F401  (db is a fixture)
 
 UTC = timezone.utc
@@ -30,22 +30,40 @@ def test_events_in_a_window_are_sorted_and_each_has_a_sign():
     assert ev == sorted(ev, key=lambda e: e.when) and all(1 <= e.sign <= 12 for e in ev)
 
 
-def test_message_text_english_and_hindi_with_the_house_from_the_moon_sign():
+def test_message_text_english_and_hindi_with_the_area_from_the_moon_sign():
     e = Event("in", "Mercury", datetime(2026, 12, 2, tzinfo=UTC), 8)  # Scorpio
-    en = transit_push(e, 4, "en")  # Moon in Cancer: Scorpio is the 5th house
-    assert en.title == "Mercury changes sign today"
-    assert en.body == "Mercury enters Scorpio, your 5th house from your Moon sign."
+    en = transit_push(e, 4, "en")  # Moon in Cancer: Scorpio is the 5th house, creativity and romance
+    assert en.title == "Mercury moves into Scorpio today"
+    assert en.body == "It touches the part of your life about creativity, romance and children. Tap to see what it may mean for you."
     hi = transit_push(e, 4, "hi")
-    assert hi.title == "बुध आज राशि बदलता है" and "वृश्चिक" in hi.body and "पाँचवें" in hi.body
-    assert en.data == {"type": "transit", "planet": "Mercury", "event": "in"}
+    assert hi.title == "बुध आज वृश्चिक में जाता है" and "रचनात्मकता, प्यार और बच्चे" in hi.body
+    assert en.data == {"type": "transit", "planet": "Mercury", "event": "in", "click_action": "sky"}
+    assert "house" not in en.body and "5th" not in en.body  # the area of life, not the number
 
 
 def test_rahu_message_also_names_ketu_and_a_station_message():
     rahu = transit_push(Event("in", "Rahu", datetime(2026, 12, 5, tzinfo=UTC), 10), 1, "en")
     assert "Ketu moves to Cancer" in rahu.body
     rx = transit_push(Event("rx", "Mercury", datetime(2027, 2, 9, tzinfo=UTC), 11), 1, "en")
-    assert rx.title == "Mercury turns retrograde today" and "is in Aquarius" in rx.body
+    assert rx.title == "Mercury turns retrograde today" and "slow down" in rx.body and "gains, friends" in rx.body
     assert transit_push(Event("dr", "Saturn", datetime(2026, 12, 11, tzinfo=UTC), 12), 1, "hi").title == "शनि आज मार्गी होता है"
+
+
+def test_only_the_big_events_get_a_heads_up():
+    ev = lambda kind, planet: Event(kind, planet, datetime(2026, 12, 5, tzinfo=UTC), 10)
+    assert ev("rx", "Mercury").has_heads_up and ev("rx", "Saturn").has_heads_up
+    assert ev("in", "Jupiter").has_heads_up and ev("in", "Saturn").has_heads_up and ev("in", "Rahu").has_heads_up
+    assert not ev("in", "Mercury").has_heads_up and not ev("in", "Venus").has_heads_up and not ev("in", "Mars").has_heads_up
+    assert not ev("dr", "Saturn").has_heads_up
+
+
+def test_heads_up_text_says_tomorrow_and_where_it_lands():
+    e = Event("rx", "Mercury", datetime(2027, 2, 9, tzinfo=UTC), 11)
+    en = heads_up_push(e, 1, "en")
+    assert en.title == "Tomorrow: Mercury turns retrograde" and "gains, friends and wishes coming true" in en.body
+    assert en.data["type"] == "transit_soon" and en.data["click_action"] == "sky"
+    assert heads_up_push(Event("in", "Jupiter", datetime(2026, 12, 13, tzinfo=UTC), 4), 1, "en").title == "Tomorrow: Jupiter moves into Cancer"
+    assert heads_up_push(e, 1, "hi").title == "कल: बुध वक्री होता है"
 
 
 def test_the_log_tag_fits_the_column():
@@ -108,3 +126,21 @@ def test_a_failed_send_is_retried_then_stops(db):
     assert run_transit_once(db, s, morning(5, 9, 20)).failed == 1
     assert run_transit_once(db, s, morning(5, 9, 30)).failed == 0  # three attempts in all
     assert len(s.calls) == 3
+
+
+def test_a_big_event_gets_a_heads_up_the_morning_before_and_the_message_on_the_day_each_once(db):
+    mk_alerts(db)
+    s = FakeSender()
+    assert run_transit_once(db, s, morning(4)).sent == 1  # Rahu changes sign on the 5th
+    assert s.calls[0][1].title.startswith("Tomorrow: Rahu")
+    assert run_transit_once(db, s, morning(4, 9, 40)).sent == 0
+    assert run_transit_once(db, s, morning(5)).sent == 1
+    assert s.calls[1][1].title == "Rahu moves into Capricorn today"
+    assert sorted(db.scalars(select(NotificationLog.kind)).all()) == ["th:Rah:in", "tr:Rah:in"]
+
+
+def test_a_small_event_has_no_heads_up(db):
+    mk_alerts(db)
+    s = FakeSender()
+    assert run_transit_once(db, s, morning(1)).sent == 0  # Mercury changes sign on the 2nd: no day-before message
+    assert run_transit_once(db, s, morning(2)).sent == 1
