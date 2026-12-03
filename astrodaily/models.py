@@ -244,13 +244,14 @@ class DeviceToken(Base):
 
 
 class NotificationPrefs(Base):
-    """What a user wants to be sent. Off until they opt in."""
+    """What a user wants to be sent. On by default: a message can only reach a phone whose owner allowed notifications
+    in the phone's own permission question, and every kind can be switched off in the app."""
     __tablename__ = "notification_prefs"
 
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    daily_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    daily_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     daily_time: Mapped[time] = mapped_column(Time, default=time(7, 30))  # local time at the user's city
-    transit_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    transit_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")

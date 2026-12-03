@@ -329,11 +329,22 @@ def test_api_requires_login_and_consent(client):
     assert client.post("/v1/me/devices", headers=h, json={"token": TOKEN_A, "platform": "android"}).status_code == 403
 
 
-def test_api_defaults_are_off(client):
+def test_api_defaults_are_on_with_no_device_yet(client):
     h = login(client)
     d = client.get("/v1/me/notifications", headers=h).json()
-    assert d["daily_enabled"] is False and d["daily_time"] == "07:30:00" and d["devices"] == []
-    assert d["ready_to_send"] is False
+    assert d["daily_enabled"] is True and d["transit_enabled"] is True and d["daily_time"] == "07:30:00" and d["devices"] == []
+    assert d["ready_to_send"] is False  # no phone yet, so nothing can be sent
+
+
+def test_registering_a_phone_creates_the_settings_on_by_default_and_leaves_existing_choices(client):
+    h = login(client)
+    client.post("/v1/me/devices", headers=h, json={"token": TOKEN_A, "platform": "android"})
+    d = client.get("/v1/me/notifications", headers=h).json()
+    assert d["daily_enabled"] is True and d["transit_enabled"] is True and len(d["devices"]) == 1
+    client.put("/v1/me/notifications", headers=h, json={"daily_enabled": False})
+    client.post("/v1/me/devices", headers=h, json={"token": TOKEN_A, "platform": "android"})  # the token refresh
+    d = client.get("/v1/me/notifications", headers=h).json()
+    assert d["daily_enabled"] is False and d["transit_enabled"] is True  # a choice is kept
 
 
 def test_api_set_prefs_and_register_device(client):
@@ -350,13 +361,14 @@ def test_api_set_prefs_and_register_device(client):
     assert "token" not in json.dumps(d)  # tokens never come back out
 
 
-def test_api_transit_alert_switch_is_off_by_default_and_separate_from_the_daily_one(client):
+def test_api_the_two_switches_are_separate(client):
     h = login(client)
-    assert client.get("/v1/me/notifications", headers=h).json()["transit_enabled"] is False
+    d = client.put("/v1/me/notifications", headers=h, json={"transit_enabled": False}).json()
+    assert d["transit_enabled"] is False and d["daily_enabled"] is True
+    d = client.put("/v1/me/notifications", headers=h, json={"daily_enabled": False}).json()
+    assert d["transit_enabled"] is False  # changing one switch leaves the other alone
     d = client.put("/v1/me/notifications", headers=h, json={"transit_enabled": True}).json()
     assert d["transit_enabled"] is True and d["daily_enabled"] is False
-    d = client.put("/v1/me/notifications", headers=h, json={"daily_enabled": True}).json()
-    assert d["transit_enabled"] is True  # changing one switch leaves the other alone
     assert client.get("/v1/me/export", headers=h).json()["notifications"]["transit_enabled"] is True
 
 

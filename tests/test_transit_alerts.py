@@ -106,7 +106,9 @@ def test_nothing_before_nine_or_long_after_or_when_off(db):
 
 
 def test_daily_switch_alone_does_not_send_alerts(db):
-    mk(db, enabled=True)
+    u = mk(db, enabled=True)
+    u.notification_prefs.transit_enabled = False  # the alerts are their own switch
+    db.commit()
     s = FakeSender()
     assert run_transit_once(db, s, morning(5)).sent == 0
 

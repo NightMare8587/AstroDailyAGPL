@@ -55,14 +55,24 @@ def _device_out(d: DeviceToken) -> DeviceOut:
                      active=d.disabled_at is None)
 
 
+def _ensure_prefs(user: User) -> NotificationPrefs:
+    """The user's settings row, created with the defaults (everything on, 07:30) the first time it is needed."""
+    p = user.notification_prefs
+    if p is None:
+        p = NotificationPrefs(user_id=user.id, daily_enabled=True, transit_enabled=True, daily_time=time(7, 30))
+        user.notification_prefs = p
+    return p
+
+
 def _prefs_out(user: User) -> PrefsOut:
     p = user.notification_prefs
-    enabled = p.daily_enabled if p else False
+    enabled = p.daily_enabled if p else True  # no row yet: the defaults
+    transit = p.transit_enabled if p else True
     return PrefsOut(
         daily_enabled=enabled, daily_time=p.daily_time if p else time(7, 30),
-        transit_enabled=bool(p and p.transit_enabled), language=user.language,
+        transit_enabled=transit, language=user.language,
         devices=[_device_out(d) for d in user.devices],
-        ready_to_send=bool((enabled or (p and p.transit_enabled)) and user.profiles and any(d.disabled_at is None for d in user.devices)),
+        ready_to_send=bool((enabled or transit) and user.profiles and any(d.disabled_at is None for d in user.devices)),
     )
 
 
@@ -74,11 +84,8 @@ def get_notifications(user: User = Depends(get_current_user)) -> PrefsOut:
 @router.put("/notifications", response_model=PrefsOut)
 def set_notifications(body: PrefsIn, user: User = Depends(require_consent),
                       db: Session = Depends(get_db)) -> PrefsOut:
-    """Turn the daily message on or off and choose its time. Off until you turn it on."""
-    p = user.notification_prefs
-    if p is None:
-        p = NotificationPrefs(user_id=user.id, daily_enabled=False, daily_time=time(7, 30))
-        user.notification_prefs = p
+    """Turn each kind of message on or off and choose the daily time. Everything is on by default."""
+    p = _ensure_prefs(user)
     if body.daily_enabled is not None:
         p.daily_enabled = body.daily_enabled
     if body.transit_enabled is not None:
@@ -105,6 +112,7 @@ def register_device(body: DeviceIn, user: User = Depends(require_consent),
         existing.platform = body.platform
         existing.disabled_at = None
         existing.last_seen_at = utcnow()
+    _ensure_prefs(user)  # a phone that can receive messages has settings, on by default, that the person can change
     db.commit()
     return _device_out(existing)
 

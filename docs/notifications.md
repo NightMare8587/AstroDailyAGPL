@@ -1,11 +1,11 @@
 # Notifications (status: backend built 2026-11-27; planet change alerts added 2026-11-28; nothing sent yet)
 
 Two message kinds: **the daily card** and **planet change alerts** (below). The daily card is sent at a local time the user picks (default 07:30), off until
-they opt in. It shows the first suggestion in the user's language and the best time window.
+they opt in (it is on by default once the phone allows notifications, and can be switched off in the app). It shows the first suggestion in the user's language and the best time window.
 
 ## API (all under `/v1/me`, login required; writing needs consent)
 - `GET /notifications`: daily on/off, time, language, devices (no tokens), `ready_to_send`.
-- `PUT /notifications` `{daily_enabled?, daily_time?, transit_enabled?}`: opt in or out, choose the time (local, `HH:MM`). The two switches are independent; both are off until the user turns them on.
+- `PUT /notifications` `{daily_enabled?, daily_time?, transit_enabled?}`: opt in or out, choose the time (local, `HH:MM`). The two switches are independent; both are **on by default** (07:30). A message still needs the phone's own permission: a user without a registered device gets nothing. The settings row is created with these defaults when the first device registers (or on the first `PUT`). Accounts that already had a row keep what they chose.
 - `POST /devices` `{token, platform: android|ios|web}`: register the FCM token. Same token again refreshes it;
   a token that was on another account moves here (a token belongs to the phone). Max 10 per account.
 - `DELETE /devices/{id}`: remove one. Someone else's device returns 404.
