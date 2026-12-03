@@ -3,7 +3,7 @@ The meaning is put together from the planet and house phrases in ``content/chart
 Chart tab uses, so a reviewer checks them once), plus the few sentence shapes below. It is reflection, not prediction."""
 from ..calc import zodiac
 from ..calc.transits import house_from
-from ..content import chart_meanings
+from ..content import chart_meanings, plain
 from .events import SkyEvent
 
 Text = dict[str, str]  # {"en": ..., "hi": ...}
@@ -16,33 +16,33 @@ _TITLE = {
     "full_moon": ("Full Moon in {sign}", "{sign} में पूर्णिमा"),
 }
 
-# With a house: the event, then what it turns toward. {role} is the planet's themes, {area} what the house covers.
+# With a house: the event, then what it turns toward. {role} is the planet's themes, {where} the part of life the house covers
+# ("the part of your life about partnerships and marriage"), {area} just the area.
 _MEANING_HOUSE = {
-    "ingress": ("{planet} moves into {sign}, your {n} house. For a while the themes of {role} turn toward {area}.",
-                "{planet} {sign} में जाता है, आपके {o} भाव में। कुछ समय के लिए {role} के विषय {area} की ओर मुड़ते हैं।"),
-    "retrograde": ("{planet} turns retrograde in {sign}, your {n} house. The themes of {role} slow down and ask for a second look around {area}.",
-                   "{planet} {sign} में वक्री होता है, आपके {o} भाव में। {role} के विषय धीमे पड़ते हैं और {area} पर दोबारा नज़र डालने को कहते हैं।"),
-    "direct": ("{planet} turns direct in {sign}, your {n} house. The themes of {role} pick up pace again around {area}.",
-               "{planet} {sign} में मार्गी होता है, आपके {o} भाव में। {role} के विषय {area} के आसपास फिर रफ़्तार पकड़ते हैं।"),
-    "new_moon": ("A New Moon in {sign}, your {n} house: a quiet moment to set an intention around {area}.",
-                 "{sign} में अमावस्या, आपके {o} भाव में: {area} के आसपास कोई इरादा तय करने का शांत क्षण।"),
-    "full_moon": ("A Full Moon in {sign}, your {n} house: things around {area} can feel brighter and easier to see clearly.",
-                  "{sign} में पूर्णिमा, आपके {o} भाव में: {area} के आसपास की बातें ज़्यादा साफ़ और उजली लग सकती हैं।"),
+    "ingress": ("{planet} moves into {sign}. For a while, {role} turn toward {where}.",
+                "{planet} {sign} में जाता है। कुछ समय के लिए {role} आपके जीवन के उस हिस्से की ओर मुड़ते हैं जो {area} से जुड़ा है।"),
+    "retrograde": ("{planet} seems to move backwards in {sign} (retrograde). {Role} slow down and ask for a second look in {where}.",
+                   "{planet} {sign} में पीछे चलता दिखता है (वक्री)। {role} धीमे पड़ते हैं और आपके जीवन के उस हिस्से में, जो {area} से जुड़ा है, दोबारा नज़र डालने को कहते हैं।"),
+    "direct": ("{planet} moves forward again in {sign}. {Role} pick up pace again in {where}.",
+               "{planet} {sign} में फिर आगे चलने लगता है (मार्गी)। {role} आपके जीवन के उस हिस्से में, जो {area} से जुड़ा है, फिर रफ़्तार पकड़ते हैं।"),
+    "new_moon": ("A New Moon in {sign}: a quiet moment to set an intention about {area}.",
+                 "{sign} में अमावस्या: {area} जैसी बातों के बारे में कोई इरादा तय करने का शांत क्षण।"),
+    "full_moon": ("A Full Moon in {sign}: things about {area} can feel brighter and easier to see clearly.",
+                  "{sign} में पूर्णिमा: {area} जैसी बातें ज़्यादा साफ़ और उजली लग सकती हैं।"),
 }
 # Without a house (no birth profile yet): the event and its themes only.
 _MEANING_PLAIN = {
-    "ingress": ("{planet} moves into {sign}. For a while the themes of {role} are in focus.",
-                "{planet} {sign} में जाता है। कुछ समय के लिए {role} के विषय केंद्र में रहते हैं।"),
-    "retrograde": ("{planet} turns retrograde in {sign}. The themes of {role} slow down and ask for a second look.",
-                   "{planet} {sign} में वक्री होता है। {role} के विषय धीमे पड़ते हैं और दोबारा नज़र डालने को कहते हैं।"),
-    "direct": ("{planet} turns direct in {sign}. The themes of {role} pick up pace again.",
-               "{planet} {sign} में मार्गी होता है। {role} के विषय फिर रफ़्तार पकड़ते हैं।"),
+    "ingress": ("{planet} moves into {sign}. For a while, {role} are in focus.",
+                "{planet} {sign} में जाता है। कुछ समय के लिए {role} केंद्र में रहते हैं।"),
+    "retrograde": ("{planet} seems to move backwards in {sign} (retrograde). {Role} slow down and ask for a second look.",
+                   "{planet} {sign} में पीछे चलता दिखता है (वक्री)। {role} धीमे पड़ते हैं और दोबारा नज़र डालने को कहते हैं।"),
+    "direct": ("{planet} moves forward again in {sign}. {Role} pick up pace again.",
+               "{planet} {sign} में फिर आगे चलने लगता है (मार्गी)। {role} फिर रफ़्तार पकड़ते हैं।"),
     "new_moon": ("A New Moon in {sign}: a quiet moment to set an intention.",
                  "{sign} में अमावस्या: कोई इरादा तय करने का शांत क्षण।"),
     "full_moon": ("A Full Moon in {sign}: things can feel brighter and easier to see clearly.",
                   "{sign} में पूर्णिमा: बातें ज़्यादा साफ़ और उजली लग सकती हैं।"),
 }
-_ORD_EN = {1: "1st", 2: "2nd", 3: "3rd"}
 
 
 def sign_name(sign: int) -> Text:
@@ -71,12 +71,13 @@ def meaning(event: SkyEvent, moon_sign: int | None) -> Text | None:
     planet = zodiac.PLANET_NAMES[planet_key]
     role = d["planet_role"][planet_key]
     house = house_of(event, moon_sign)
-    fill = dict(planet=planet[0], sign=s["en"], role=role["en"])
-    fill_hi = dict(planet=planet[1], sign=s["hi"], role=role["hi"])
+    cap = lambda t: t[:1].upper() + t[1:]
+    fill = dict(planet=planet[0], sign=s["en"], role=role["en"], Role=cap(role["en"]))
+    fill_hi = dict(planet=planet[1], sign=s["hi"], role=role["hi"], Role=role["hi"])
     if house is None:
         en, hi = _MEANING_PLAIN[event.kind]
         return {"en": en.format(**fill), "hi": hi.format(**fill_hi)}
-    area = d["house_area"][house - 1]
+    area_en, area_hi = plain.HOUSE_AREA[house]
     en, hi = _MEANING_HOUSE[event.kind]
-    return {"en": en.format(n=_ORD_EN.get(house, f"{house}th"), area=area["en"], **fill),
-            "hi": hi.format(o=area["ordinal_hi"], area=area["hi"], **fill_hi)}
+    return {"en": en.format(area=area_en, where=plain.in_area(house), **fill),
+            "hi": hi.format(area=area_hi, **fill_hi)}

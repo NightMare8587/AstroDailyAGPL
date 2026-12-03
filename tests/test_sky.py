@@ -43,7 +43,8 @@ def test_meaning_names_the_house_counted_from_the_moon_sign():
     e = events.SkyEvent("ingress", "Venus", NOW, 7)  # Venus enters Libra
     assert meaning.house_of(e, 2) == 6  # Libra is the 6th from Taurus
     m = meaning.meaning(e, 2)
-    assert "your 6th house" in m["en"] and "आपके छठे भाव" in m["hi"]
+    assert "daily work, health habits and obstacles" in m["en"] and "रोज़ का काम, सेहत की आदतें और रुकावटें" in m["hi"]
+    assert "6th" not in m["en"] and "house" not in m["en"]  # the area of life, not the number
     assert "house" not in meaning.meaning(e, None)["en"]  # no profile: the event and its themes only
     assert meaning.title(e)["en"] == "Venus enters Libra"
 
@@ -80,6 +81,6 @@ def test_endpoint_returns_personal_events(client):
     for e in out["events"]:
         assert e["house"] == (e["sign"] - 9) % 12 + 1  # counted from the Moon sign
         assert e["title"]["en"] and e["title"]["hi"] and e["sign_name"]["en"]
-        assert e["meaning"] and f"your " in e["meaning"]["en"]
+        assert e["meaning"] and "house" not in e["meaning"]["en"] and e["meaning"]["hi"]
     assert [e["when"] for e in out["events"]] == sorted(e["when"] for e in out["events"])
     assert client.get("/v1/me/sky/events?days=500", headers=h).status_code == 422

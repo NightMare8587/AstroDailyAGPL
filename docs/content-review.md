@@ -57,7 +57,7 @@ Source: `planet_role` (used in the planet-in-sign, planet-in-house and sub-perio
 
 ## How a planet works in each sign
 
-Source: `sign_style`; the line reads: In {sign}, the themes of {role} work {style}.
+Source: `sign_style`; the line reads: In {sign}, your {role} come across {style}.
 
 | Item | English | Hindi |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ Source: `sign_style`; the line reads: In {sign}, the themes of {role} work {styl
 
 ## What each house covers
 
-Source: `house_area`; the line reads: In house {n}, the themes of {role} work through {area}.
+Source: `house_area`; the line reads: Here, your {role} are felt through {area}.
 
 | Item | English | Hindi |
 | --- | --- | --- |
@@ -157,7 +157,7 @@ Source: `lagna`
 
 ## What each main period (dasha) is like
 
-Source: `dasha`; a sub-period reads: In this stretch the themes of {main} ({main_role}) are coloured by {sub} ({sub_role}).
+Source: `dasha`; a sub-period reads: This stretch is led by {main} ({main_role}), with a touch of {sub} ({sub_role}).
 
 | Item | English | Hindi |
 | --- | --- | --- |

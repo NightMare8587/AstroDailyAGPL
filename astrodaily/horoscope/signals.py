@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from astrodaily.calc import zodiac
 from astrodaily.calc.transits import GrahaTransit, house_from, next_ingress, sade_sati_state
+from astrodaily.content import plain
 from . import rules, weights
 
 SignalKind = Literal["favourable", "unfavourable", "theme", "coming_up", "info"]
@@ -93,14 +94,14 @@ def _chandra_bala_signals(day: DayContext, natal: NatalContext) -> list[Signal]:
             id="chandra_bala_good",
             params={"house": house, "moon_sign": moon_sign},
             weights=_weights_for("chandra_bala_good"),
-            reason=f"Moon in house {house} from natal Moon supports steady progress and calm focus.",
+            reason=f"The Moon is in {plain.in_area(house)} today. A good day for steady progress and calm focus.",
             kind="favourable",
         )]
     return [Signal(
         id="chandra_bala_poor",
         params={"house": house, "moon_sign": moon_sign},
         weights=_weights_for("chandra_bala_poor"),
-        reason=f"Moon in house {house} from natal Moon invites a measured pace and routine tasks.",
+        reason=f"The Moon is in {plain.in_area(house)} today. A day for a measured pace and routine tasks.",
         kind="unfavourable",
     )]
 
@@ -114,11 +115,11 @@ def _tara_bala_signals(day: DayContext, natal: NatalContext) -> list[Signal]:
     slug, label, kind = rules.TARA_TABLE[tara]
     sig_id = f"tara_{slug}"
     if kind == "favourable":
-        reason = f"{label} tara (count {count} from birth nakshatra) favours constructive effort."
+        reason = "Today's star matches your birth star well. A good day to put in steady, constructive effort."
     elif tara == 1:
-        reason = f"Janma tara (count {count} from birth nakshatra) asks for moderation and self-care."
+        reason = "Today's star is your own birth star. A day to go easy and look after yourself."
     else:
-        reason = f"{label} tara (count {count} from birth nakshatra) suggests sticking to familiar routines."
+        reason = "Today's star does not match your birth star well. Stick to your usual routine and avoid big new steps."
     return [Signal(
         id=sig_id,
         params={"tara": tara, "tara_name": label, "count": count, "nakshatra": today_nak},
@@ -139,9 +140,9 @@ def _gochara_signals(day: DayContext, natal: NatalContext) -> list[Signal]:
         suffix = "good" if good else "poor"
         sig_id = f"gochara_{planet.lower()}_{suffix}"
         if good:
-            reason = f"{planet} transiting house {house} from natal Moon supports steady headway (simplified, no vedha)."
+            reason = f"{plain.planet_with_hint(planet)} is in {plain.in_area(house)}. Steady progress comes more easily now."
         else:
-            reason = f"{planet} transiting house {house} from natal Moon calls for patience and clear planning (simplified, no vedha)."
+            reason = f"{plain.planet_with_hint(planet)} is in {plain.in_area(house)}. Go slowly and plan before you act."
         out.append(Signal(
             id=sig_id,
             params={"planet": planet, "house": house, "sign": transit.sign, "retrograde": transit.retrograde},
@@ -160,11 +161,11 @@ def _saturn_cycle_signals(day: DayContext, natal: NatalContext) -> list[Signal]:
         return []
     house = house_from(saturn_sign, natal.moon_sign)
     id_map = {
-        "rising": ("sade_sati_rising", "Sade Sati rising phase (Saturn in 12th from Moon): long-term pacing and reflection."),
-        "peak": ("sade_sati_peak", "Sade Sati peak phase (Saturn over natal Moon): steady discipline over haste."),
-        "setting": ("sade_sati_setting", "Sade Sati setting phase (Saturn in 2nd from Moon): consolidating commitments."),
-        "ashtama": ("ashtama_shani", "Ashtama Shani (Saturn in 8th from Moon): patience and careful preparation."),
-        "ardhashtama": ("ardhashtama_shani", "Ardhashtama Shani (Saturn in 4th from Moon, often called Dhaiya): balancing home and work responsibilities."),
+        "rising": ("sade_sati_rising", "Saturn (patience and hard work) is in the rest-and-spending part of your life. This begins a long phase called Sade Sati: pace yourself and take time to reflect."),
+        "peak": ("sade_sati_peak", "Saturn (patience and hard work) is right over your Moon sign, the middle of a long phase called Sade Sati. Steady discipline works better than hurry."),
+        "setting": ("sade_sati_setting", "Saturn (patience and hard work) is in the money-and-family part of your life, the last stretch of Sade Sati. A good time to settle your commitments."),
+        "ashtama": ("ashtama_shani", "Saturn (patience and hard work) is in the sudden-change part of your life (called Ashtama Shani). Be patient and prepare carefully."),
+        "ardhashtama": ("ardhashtama_shani", "Saturn (patience and hard work) is in the home part of your life (often called Dhaiya). Balance home and work duties."),
     }
     sig_id, reason = id_map[state]
     return [Signal(
@@ -215,7 +216,7 @@ def _dasha_signals(natal: NatalContext) -> list[Signal]:
             "antar_house": antar_meta["house"],
         },
         weights=dasha_weights,
-        reason=f"Running {maha} mahadasha and {antar} antardasha shapes the broader period theme.",
+        reason=f"Your main life period is ruled by {plain.planet_with_hint(maha)}, with a {plain.planet_with_hint(antar)} sub-period inside it. Together they set the bigger theme of this stretch.",
         kind="theme",
         scope="standing",
     )]
@@ -234,7 +235,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
             id="amavasya",
             params={"tithi_number": tithi_num, "tithi_name": tithi.en, "suits": ["quiet_review", "closure"]},
             weights=_weights_for("amavasya"),
-            reason="Amavasya tithi favours quiet review and closure rather than major new starts.",
+            reason="It is the new-moon day (Amavasya). Good for quiet review and finishing things, not for big new starts.",
             kind="unfavourable",
         ))
     else:
@@ -242,9 +243,9 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
         tithi_sig_id = rules.TITHI_SIGNAL_BY_PAKSHA_NUM[paksha_num]
         cat_name, cat_kind, _, suits = rules.TITHI_CATEGORIES[tithi_sig_id]
         if tithi_sig_id == "rikta_tithi":
-            reason = f"Rikta tithi ({tithi.en}) suggests completing existing work before launching new plans."
+            reason = f"It is an empty Moon day ({tithi.en}). Better to finish old work than to launch new plans."
         else:
-            reason = f"{cat_name} tithi ({tithi.en}) supports {', '.join(s.replace('_', ' ') for s in suits)}."
+            reason = f"It is {plain.TITHI_KIND.get(cat_name, 'a Moon day')} ({tithi.en}), good for {plain.suits_text(suits)}."
         out.append(Signal(
             id=tithi_sig_id,
             params={
@@ -277,11 +278,11 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
     nak_label, nak_kind, _, nak_suits = rules.NAKSHATRA_CATEGORIES[nak_slug]
     nak_sig_id = f"nakshatra_{nak_slug}"
     if nak_kind == "info":
-        nak_reason = f"{nak.en} is a Mishra (mixed) nakshatra: balance steady routine with careful pacing."
+        nak_reason = f"The Moon's star today is {nak.en}, a mixed star. Keep a steady routine and pace yourself."
     elif nak_kind == "favourable":
-        nak_reason = f"{nak.en} ({nak_label} nakshatra) favours {', '.join(s.replace('_', ' ') for s in nak_suits)}."
+        nak_reason = f"The Moon's star today is {nak.en}, {plain.NAKSHATRA_KIND.get(nak_label, 'a star')}. Good for {plain.suits_text(nak_suits)}."
     else:
-        nak_reason = f"{nak.en} ({nak_label} nakshatra) suits focused practical tasks rather than new starts."
+        nak_reason = f"The Moon's star today is {nak.en}, {plain.NAKSHATRA_KIND.get(nak_label, 'a star')}. Better for focused practical tasks than for new starts."
     out.append(Signal(
         id=nak_sig_id,
         params={"category": nak_label, "nakshatra": nak_num, "suits": list(nak_suits)},
@@ -296,7 +297,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
             id="vishti_karana",
             params={"karana": karana.en},
             weights=_weights_for("vishti_karana"),
-            reason="Vishti (Bhadra) karana at sunrise favours routine follow-up over fresh commitments.",
+            reason="The day starts with an unsettled half-day (Vishti, also called Bhadra). Follow up on existing things rather than making new commitments.",
             kind="unfavourable",
         ))
 
@@ -306,7 +307,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
             id="inauspicious_yoga",
             params={"yoga": yoga.en, "yoga_number": int(yoga.number)},
             weights=_weights_for("inauspicious_yoga"),
-            reason=f"{yoga.en} yoga calls for extra care with scheduling and details.",
+            reason=f"Today's day-combination ({yoga.en}) asks for extra care with scheduling and details.",
             kind="unfavourable",
         ))
 
@@ -317,7 +318,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
         id=f"vara_{vara_en.lower()}",
         params={"vara": vara_en, "lord": lord, "suits": vara_suits},
         weights=_weights_for("neutral"),
-        reason=f"{vara_en} is ruled by {lord}.",
+        reason=f"{vara_en} is the day of {plain.planet_with_hint(lord)}.",
         kind="info",
     ))
 
@@ -327,7 +328,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
             id="mercury_retrograde",
             params={"sign": mercury.sign},
             weights=_weights_for("neutral"),
-            reason="Mercury is retrograde: double-check messages, travel details, and schedules.",
+            reason="Mercury (thinking and talking) seems to move backwards right now, which is called retrograde. Double-check messages, travel details and plans.",
             kind="info",
         ))
 
@@ -346,7 +347,7 @@ def _coming_up_signals(day: DayContext, natal: NatalContext | None) -> list[Sign
 
     to_sign_name = zodiac.SIGNS[earliest.to_sign - 1][0]
     new_house = house_from(earliest.to_sign, natal.moon_sign) if natal is not None else None
-    house_note = f" (house {new_house} from natal Moon)" if new_house is not None else ""
+    house_note = f" ({plain.in_area(new_house)})" if new_house is not None else ""
     return [Signal(
         id=f"coming_up_{earliest.key.lower()}_ingress",
         params={
@@ -357,7 +358,7 @@ def _coming_up_signals(day: DayContext, natal: NatalContext | None) -> list[Sign
             "house": new_house,
         },
         weights=_weights_for("neutral"),
-        reason=f"Coming up: {earliest.key} enters {to_sign_name}{house_note} on {earliest.when.date().isoformat()}.",
+        reason=f"Coming up: {plain.planet_with_hint(earliest.key)} moves into {to_sign_name}{house_note} on {earliest.when.date().isoformat()}.",
         kind="coming_up",
     )]
 

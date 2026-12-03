@@ -53,16 +53,16 @@
  },
  "templates": {
   "in_sign": {
-   "en": "In {sign}, the themes of {role} work {style}.",
-   "hi": "{sign} में {role} के विषय {style} काम करते हैं।"
+   "en": "In {sign}, your {role} come across {style}.",
+   "hi": "{sign} में आपके {role} {style} दिखते हैं।"
   },
   "in_house": {
-   "en": "In house {n}, the themes of {role} work through {area}.",
-   "hi": "{ordinal} भाव में {role} के विषय {area} के माध्यम से काम करते हैं।"
+   "en": "Here, your {role} are felt through {area}.",
+   "hi": "यहाँ आपके {role} का असर {area} के ज़रिए दिखता है।"
   },
   "dasha_sub": {
-   "en": "In this stretch the themes of {main} ({main_role}) are coloured by {sub} ({sub_role}).",
-   "hi": "इस अवधि में {main} ({main_role}) के विषयों पर {sub} ({sub_role}) का रंग चढ़ता है।"
+   "en": "This stretch is led by {main} ({main_role}), with a touch of {sub} ({sub_role}).",
+   "hi": "यह दौर {main} ({main_role}) का है, जिस पर {sub} ({sub_role}) का रंग चढ़ा है।"
   }
  },
  "sign_style": [

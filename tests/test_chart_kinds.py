@@ -38,7 +38,7 @@ def test_each_chart_has_nine_planets_each_with_a_reading(ready):
         assert j["kind"] == kind and len(j["planets"]) == 9
         for pl in j["planets"]:
             assert 1 <= pl["house"] <= 12 and pl["sign"]["en"] and pl["sign"]["hi"]
-            assert pl["meaning"]["in_sign"]["en"] and pl["meaning"]["in_house"]["en"].startswith(f"In house {pl['house']}")
+            assert pl["meaning"]["in_sign"]["en"] and pl["meaning"]["in_house"]["en"].startswith("Here, your ")
         assert (j["lagna_meaning"] is None) == (kind == "moon")
 
 

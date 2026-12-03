@@ -16,17 +16,17 @@ BEST_RANK: dict[str, int] = {
 AVOID_CHOGHADIYA: frozenset[str] = frozenset({"Kaal", "Rog", "Udveg"})
 
 _BEST_REASONS: dict[str, str] = {
-    "Amrit": "In the common choghadiya convention (mainly western India), Amrit favours important, focused tasks.",
-    "Abhijit Muhurat": "Abhijit Muhurat around solar noon supports decisive, constructive work.",
-    "Shubh": "Shubh choghadiya favours steady progress, planning, and collaboration.",
-    "Labh": "Labh choghadiya is well suited for practical gains, trade, and follow-through.",
-    "Char": "Char choghadiya suits routine movement, errands, and adaptable tasks.",
+    "Amrit": "A good stretch for important, focused tasks.",
+    "Abhijit Muhurat": "Around midday: supports decisive, constructive work.",
+    "Shubh": "A good stretch for steady progress, planning and working with others.",
+    "Labh": "A good stretch for practical gains, trade and follow-through.",
+    "Char": "A good stretch for errands, routine movement and flexible tasks.",
 }
 _AVOID_REASONS: dict[str, str] = {
-    "Rahu Kaal": "Rahu Kaal is best kept for routine work rather than major new starts.",
-    "Kaal": "Daytime Kaal choghadiya favours maintenance over launching new commitments.",
-    "Rog": "Daytime Rog choghadiya suggests pacing yourself and keeping tasks light.",
-    "Udveg": "Daytime Udveg choghadiya favours calm routine over high-stakes decisions.",
+    "Rahu Kaal": "An unsettled stretch (Rahu Kaal). Keep to routine work rather than big new starts.",
+    "Kaal": "A slow stretch of the day: better for maintenance than for new commitments.",
+    "Rog": "A low-energy stretch of the day: pace yourself and keep tasks light.",
+    "Udveg": "A restless stretch of the day: choose calm routine over high-stakes decisions.",
 }
 
 

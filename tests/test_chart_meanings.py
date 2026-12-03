@@ -44,8 +44,8 @@ def test_every_planet_sign_and_house_has_text_in_both_languages():
 
 def test_the_sign_and_house_are_the_ones_asked_for():
     m = cm.planet_meaning("Mars", 8, sign_name(8), 10)
-    assert "Scorpio" in m.in_sign["en"] and "house 10" in m.in_house["en"] and "career" in m.in_house["en"]
-    assert "वृश्चिक" in m.in_sign["hi"] and "दसवें भाव" in m.in_house["hi"]
+    assert "Scorpio" in m.in_sign["en"] and "house" not in m.in_house["en"] and "career" in m.in_house["en"]
+    assert "वृश्चिक" in m.in_sign["hi"] and "भाव" not in m.in_house["hi"] and "करियर" in m.in_house["hi"]
     assert "energy, courage and drive" in m.in_house["en"] and "ऊर्जा, साहस और उत्साह" in m.in_house["hi"]
     assert m.in_house != cm.planet_meaning("Venus", 8, sign_name(8), 10).in_house
     assert "Mars" in m.about["en"] and "मंगल" in m.about["hi"]
@@ -111,7 +111,7 @@ def test_the_chart_endpoint_carries_the_meanings(client):
     k = r.json()
     assert len(k["planets"]) == 9 and all(p["meaning"] for p in k["planets"])
     sun = next(p for p in k["planets"] if p["key"] == "Sun")
-    assert sun["meaning"]["status"] == "draft" and sun["meaning"]["in_house"]["en"].startswith(f"In house {sun['house']}")
+    assert sun["meaning"]["status"] == "draft" and sun["meaning"]["in_house"]["en"].startswith("Here, your ")
     assert k["lagna"]["meaning"]["in_house"] is None and k["lagna"]["meaning"]["about"]["en"]
 
 
