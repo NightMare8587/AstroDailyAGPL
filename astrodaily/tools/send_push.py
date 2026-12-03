@@ -12,7 +12,7 @@ import sys
 
 from ..config import get_settings
 from ..db import get_engine
-from ..notify.custom import CLICK_ACTIONS, CustomPushError, send_custom
+from ..notify.custom import CLICK_ACTIONS, CustomPushError, send_custom, valid_click_action
 from ..notify.sender import LogSender, make_sender
 from sqlalchemy.orm import Session
 
@@ -21,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--title", required=True)
     ap.add_argument("--body", required=True)
-    ap.add_argument("--click-action", choices=CLICK_ACTIONS, help="the screen a tap opens (default: just open the app)")
+    ap.add_argument("--click-action", type=lambda v: v if valid_click_action(v) else ap.error("click-action must be one of: " + ", ".join(CLICK_ACTIONS) + ", planet:<career|money|relationships|health|mind>"), help="the screen a tap opens, or planet:<area> (default: just open the app)")
     target = ap.add_mutually_exclusive_group(required=True)
     target.add_argument("--email", help="every active phone of this account")
     target.add_argument("--token", help="one FCM token")

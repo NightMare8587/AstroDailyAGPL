@@ -10,6 +10,14 @@ from .sender import Push, Sender
 
 # Where a tap can take the app (the app opens that screen). Nothing else is accepted.
 CLICK_ACTIONS = ("today", "chart", "ask", "sounds", "me", "premium", "sky")
+PLANET_AREAS = ("career", "money", "relationships", "health", "mind")
+
+
+def valid_click_action(action: str) -> bool:
+    """A screen name, or "planet:<area>" for a planet story."""
+    if action in CLICK_ACTIONS:
+        return True
+    return action.startswith("planet:") and action[7:] in PLANET_AREAS
 TITLE_MAX = 100
 BODY_MAX = 500
 
@@ -36,8 +44,8 @@ def send_custom(db: Session, sender: Sender, *, title: str, body: str, click_act
         raise CustomPushError("title and body are required")
     if len(title) > TITLE_MAX or len(body) > BODY_MAX:
         raise CustomPushError(f"title is at most {TITLE_MAX} characters and body at most {BODY_MAX}")
-    if click_action is not None and click_action not in CLICK_ACTIONS:
-        raise CustomPushError("click_action must be one of: " + ", ".join(CLICK_ACTIONS))
+    if click_action is not None and not valid_click_action(click_action):
+        raise CustomPushError("click_action must be one of: " + ", ".join(CLICK_ACTIONS) + ", planet:<" + "|".join(PLANET_AREAS) + ">")
     if sum(bool(x) for x in (email, token, everyone)) != 1:
         raise CustomPushError("choose exactly one target: email, token or everyone")
 
