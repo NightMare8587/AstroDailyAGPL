@@ -16,6 +16,7 @@ from ..calc.transits import STATION_PLANETS, house_from, next_ingress, next_stat
 from ..content import plain
 from ..models import NotificationLog, NotificationPrefs, User, primary_profile, utcnow
 from .dispatch import RunResult, claim, user_location
+from .inbox import record as record_inbox
 from .sender import Push, Sender
 
 log = logging.getLogger("astrodaily.notify")
@@ -170,6 +171,8 @@ def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, m
                             d.disabled_at = utcnow()
                             out.devices_disabled += 1
                     ok = "ok" in outcomes
+                    if ok:
+                        record_inbox(db, user, push)
                 except Exception as exc:  # one bad user must not stop the run
                     out.errors.append(type(exc).__name__)
                     log.exception("transit notification failed")

@@ -259,6 +259,21 @@ class NotificationPrefs(Base):
     user: Mapped[User] = relationship(back_populates="notification_prefs")
 
 
+class InboxMessage(Base):
+    """A message that was sent to the person's phones, kept so the bell in the app can show it if the phone missed it.
+    The text is the lock-screen text, which holds no birth details. Only the latest few are kept (see notify/inbox.py)."""
+    __tablename__ = "inbox_messages"
+    __table_args__ = (Index("ix_inbox_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(String(500))
+    click_action: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class NotificationLog(Base):
     """One row per user, kind and local date, so a message is never sent twice. Holds no message text."""
     __tablename__ = "notification_log"

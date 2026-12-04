@@ -131,3 +131,50 @@ def test_api_switch_and_export(client):
     assert r.json()["extras_enabled"] is True
     r = client.put("/v1/me/notifications", json={"extras_enabled": False}, headers=h)
     assert r.json()["extras_enabled"] is False and r.json()["daily_enabled"] is True
+
+
+# ---------------------------------------------------------------- the bell
+
+def test_a_sent_message_lands_in_the_bell_once_and_a_failed_one_does_not(db):
+    from astrodaily.models import InboxMessage
+    mk(db)
+    run(db, FakeSender("error"), at(11, 3, 20, 5))
+    assert db.scalar(select(InboxMessage)) is None  # no phone took it
+    run(db, FakeSender(), at(11, 3, 20, 10))
+    rows = db.scalars(select(InboxMessage)).all()
+    assert len(rows) == 1 and rows[0].title == "Tomorrow at a glance" and rows[0].click_action == "calendar"
+    assert rows[0].read_at is None
+
+
+def test_the_bell_keeps_only_the_latest_fifty(db):
+    from astrodaily.models import InboxMessage
+    from astrodaily.notify.inbox import KEEP, record
+    from astrodaily.notify.sender import Push
+    u = mk(db)
+    for n in range(KEEP + 5):
+        record(db, u, Push(f"t{n}", "b", {}))
+    db.commit()
+    titles = [r.title for r in db.scalars(select(InboxMessage).order_by(InboxMessage.id)).all()]
+    assert len(titles) == KEEP and titles[0] == "t5" and titles[-1] == f"t{KEEP + 4}"
+
+
+def test_api_inbox_lists_newest_first_and_marks_read(client, db):
+    from astrodaily.models import InboxMessage, User
+    from astrodaily.notify.inbox import record
+    from astrodaily.notify.sender import Push
+    h = login(client)
+    assert client.get("/v1/me/inbox", headers=h).json() == {"unread": 0, "items": []}
+    user = db.scalar(select(User))
+    record(db, user, Push("First", "one", {"click_action": "sky"}))
+    record(db, user, Push("Second", "two", {}))
+    db.commit()
+    j = client.get("/v1/me/inbox", headers=h).json()
+    assert j["unread"] == 2 and [i["title"] for i in j["items"]] == ["Second", "First"]
+    assert j["items"][1]["click_action"] == "sky" and j["items"][0]["read"] is False
+    assert client.post("/v1/me/inbox/read", headers=h).status_code == 204
+    j = client.get("/v1/me/inbox", headers=h).json()
+    assert j["unread"] == 0 and all(i["read"] for i in j["items"])
+
+
+def test_api_inbox_needs_login(client):
+    assert client.get("/v1/me/inbox").status_code == 401

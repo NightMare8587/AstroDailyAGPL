@@ -5,13 +5,13 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..config import get_settings
 from ..db import get_db
-from ..models import DeviceToken, NotificationPrefs, User, utcnow
+from ..models import DeviceToken, InboxMessage, NotificationPrefs, User, utcnow
 from ..ratelimit import limit
 from .profile_routes import require_consent
 
@@ -130,4 +130,40 @@ def remove_device(device_id: uuid.UUID, user: User = Depends(get_current_user),
     if d is None or d.user_id != user.id:  # someone else's device looks the same as a missing one
         raise HTTPException(status_code=404, detail="Device not found")
     db.delete(d)
+    db.commit()
+
+
+# ---------------------------------------------------------------- the bell
+
+class InboxItemOut(BaseModel):
+    id: int
+    title: str
+    body: str
+    click_action: str | None
+    created_at: datetime
+    read: bool
+
+
+class InboxOut(BaseModel):
+    unread: int
+    items: list[InboxItemOut]
+
+
+@router.get("/inbox", response_model=InboxOut)
+def get_inbox(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> InboxOut:
+    """The latest messages sent to this account (newest first), and how many are still unread."""
+    rows = db.scalars(select(InboxMessage).where(InboxMessage.user_id == user.id).order_by(
+        InboxMessage.created_at.desc(), InboxMessage.id.desc()).limit(50)).all()
+    unread = db.scalar(select(func.count()).select_from(InboxMessage).where(
+        InboxMessage.user_id == user.id, InboxMessage.read_at.is_(None))) or 0
+    return InboxOut(unread=unread, items=[InboxItemOut(
+        id=r.id, title=r.title, body=r.body, click_action=r.click_action, created_at=r.created_at,
+        read=r.read_at is not None) for r in rows])
+
+
+@router.post("/inbox/read", status_code=204)
+def mark_inbox_read(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    """Mark everything read (the bell's dot goes away)."""
+    db.execute(update(InboxMessage).where(InboxMessage.user_id == user.id, InboxMessage.read_at.is_(None))
+               .values(read_at=utcnow()))
     db.commit()

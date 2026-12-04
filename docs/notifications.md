@@ -64,6 +64,11 @@ change 18:00, 6. Sunday week preview 18:00 (names the best and slow day for Prem
 7. bedtime sound nudge 21:30 (one evening in four), 8. evening "tomorrow at a glance" 20:00 (opens the Calendar).
 Logged under `x:<name>`, once per local day. The run is part of `send_notifications` (every 5 minutes).
 
+## The bell (inbox)
+Every message a phone took is also kept in `inbox_messages` (title, body, click_action; the latest 50 and nothing older
+than 30 days per person) so the bell in the app can show one that was missed. `GET /v1/me/inbox` lists them with the
+unread count; `POST /v1/me/inbox/read` marks all read. Deleted with the account.
+
 ## Privacy
 Lock screens are public: the message holds one suggestion line and a time window, no name, no birth details. The
 data payload is only `type`, `date`, `score`. The log keeps no message text.

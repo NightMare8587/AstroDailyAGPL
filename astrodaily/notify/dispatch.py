@@ -14,6 +14,7 @@ from ..content.apply import localize
 from ..content.catalog import Catalog
 from ..horoscope import service
 from ..models import BirthProfile, NotificationLog, NotificationPrefs, User, primary_profile, utcnow
+from .inbox import record as record_inbox
 from .message import daily_push, planet_push
 from .sender import Sender
 
@@ -119,6 +120,8 @@ def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None
                     d.disabled_at = utcnow()
                     out.devices_disabled += 1
             ok = "ok" in outcomes
+            if ok:
+                record_inbox(db, user, push)
         except Exception as exc:  # one bad user must not stop the run
             ok = False
             out.errors.append(type(exc).__name__)

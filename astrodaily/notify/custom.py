@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .inbox import record as record_inbox
 from ..models import DeviceToken, User, utcnow
 from .sender import Push, Sender
 
@@ -69,15 +70,22 @@ def send_custom(db: Session, sender: Sender, *, title: str, body: str, click_act
     out = CustomResult(sender=sender.name, devices=len(tokens), dry_run=dry_run)
     if dry_run:
         return out
+    reached: set = set()
     for tok, device in tokens:
         outcome = sender.send(tok, push)
         if outcome == "ok":
             out.sent += 1
+            if device is not None:
+                reached.add(device.user_id)
         elif outcome == "dead_token":
             out.dead += 1
             if device is not None:
                 device.disabled_at = utcnow()
         else:
             out.failed += 1
+    for uid in reached:  # each person whose phone took it gets it in the bell, once
+        user = db.get(User, uid)
+        if user is not None:
+            record_inbox(db, user, push)
     db.commit()
     return out

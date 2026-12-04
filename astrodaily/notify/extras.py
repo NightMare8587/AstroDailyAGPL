@@ -27,6 +27,7 @@ from ..content.catalog import Catalog
 from ..horoscope import service
 from ..models import BirthProfile, NotificationLog, NotificationPrefs, User, primary_profile, utcnow
 from .dispatch import MAX_ATTEMPTS, RunResult, claim, user_location
+from .inbox import record as record_inbox
 from .message import daily_push
 from .sender import Push, Sender
 from .transit import events_between
@@ -308,6 +309,8 @@ def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime
                     d.disabled_at = utcnow()
                     out.devices_disabled += 1
             ok = "ok" in outcomes
+            if ok:
+                record_inbox(db, user, plan.push)
         except Exception as exc:
             out.errors.append(type(exc).__name__)
             log.exception("extra notification failed")
