@@ -254,6 +254,8 @@ class NotificationPrefs(Base):
     transit_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=false())
     # birthday, new life period, Moon days, week preview, evening "tomorrow", sound nudge: at most one a day
     extras_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # the weekday worship reminder ("Tuesday is Hanuman's day"); religious, so it is off until the person turns it on
+    worship_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")

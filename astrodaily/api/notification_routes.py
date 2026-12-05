@@ -39,6 +39,7 @@ class PrefsIn(BaseModel):
     daily_time: time | None = Field(default=None, description="Local time at your city, HH:MM")
     transit_enabled: bool | None = Field(default=None, description="Alerts when a planet changes sign or turns retrograde")
     extras_enabled: bool | None = Field(default=None, description="Birthday, Moon days, week preview, evening and bedtime tips: at most one a day")
+    worship_enabled: bool | None = Field(default=None, description="The weekday worship reminder (off until turned on)")
 
 
 class PrefsOut(BaseModel):
@@ -46,6 +47,7 @@ class PrefsOut(BaseModel):
     daily_time: time
     transit_enabled: bool
     extras_enabled: bool
+    worship_enabled: bool
     language: str
     devices: list[DeviceOut]
     # Messages need a birth profile (the card is personal) and at least one active device.
@@ -62,7 +64,7 @@ def _ensure_prefs(user: User) -> NotificationPrefs:
     p = user.notification_prefs
     if p is None:
         p = NotificationPrefs(user_id=user.id, daily_enabled=True, transit_enabled=True, extras_enabled=True,
-                              daily_time=time(7, 30))
+                              worship_enabled=False, daily_time=time(7, 30))
         user.notification_prefs = p
     return p
 
@@ -72,11 +74,12 @@ def _prefs_out(user: User) -> PrefsOut:
     enabled = p.daily_enabled if p else True  # no row yet: the defaults
     transit = p.transit_enabled if p else True
     extras = p.extras_enabled if p else True
+    worship = p.worship_enabled if p else False
     return PrefsOut(
         daily_enabled=enabled, daily_time=p.daily_time if p else time(7, 30),
-        transit_enabled=transit, extras_enabled=extras, language=user.language,
+        transit_enabled=transit, extras_enabled=extras, worship_enabled=worship, language=user.language,
         devices=[_device_out(d) for d in user.devices],
-        ready_to_send=bool((enabled or transit or extras) and user.profiles and any(d.disabled_at is None for d in user.devices)),
+        ready_to_send=bool((enabled or transit or extras or worship) and user.profiles and any(d.disabled_at is None for d in user.devices)),
     )
 
 
@@ -96,6 +99,8 @@ def set_notifications(body: PrefsIn, user: User = Depends(require_consent),
         p.transit_enabled = body.transit_enabled
     if body.extras_enabled is not None:
         p.extras_enabled = body.extras_enabled
+    if body.worship_enabled is not None:
+        p.worship_enabled = body.worship_enabled
     if body.daily_time is not None:
         p.daily_time = body.daily_time.replace(second=0, microsecond=0, tzinfo=None)
     db.commit()

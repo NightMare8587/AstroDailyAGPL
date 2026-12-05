@@ -10,7 +10,7 @@ from ..models import DeviceToken, User, utcnow
 from .sender import Push, Sender
 
 # Where a tap can take the app (the app opens that screen). Nothing else is accepted.
-CLICK_ACTIONS = ("today", "chart", "ask", "sounds", "me", "premium", "sky", "calendar", "week")
+CLICK_ACTIONS = ("today", "chart", "ask", "sounds", "me", "premium", "sky", "calendar", "week", "worship")
 PLANET_AREAS = ("career", "money", "relationships", "health", "mind")
 
 

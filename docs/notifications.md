@@ -64,6 +64,12 @@ change 18:00, 6. Sunday week preview 18:00 (names the best and slow day for Prem
 7. bedtime sound nudge 21:30 (one evening in four), 8. evening "tomorrow at a glance" 20:00 (opens the Calendar).
 Logged under `x:<name>`, once per local day. The run is part of `send_notifications` (every 5 minutes).
 
+## The worship reminder (`notify/worship.py`)
+"Tuesday is Hanuman's day. A two-minute mantra and japa for today. Tap to begin." at 06:45 local time, tap opens the
+worship screen (`click_action: worship`). Religious, so it is OFF until the person turns it on (`worship_enabled`; the
+switch is in the Me tab and on the worship screen). Its own message: not part of the "one extra a day" rule. Weekday to
+deity is the common traditional one (Mon Shiva, Tue Hanuman, Wed Ganesha, Thu Vishnu, Fri Lakshmi, Sat Shani, Sun Surya).
+
 ## The bell (inbox)
 Every message a phone took is also kept in `inbox_messages` (title, body, click_action; the latest 50 and nothing older
 than 30 days per person) so the bell in the app can show one that was missed. `GET /v1/me/inbox` lists them with the
