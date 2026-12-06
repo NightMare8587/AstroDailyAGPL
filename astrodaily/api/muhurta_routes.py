@@ -20,7 +20,7 @@ from .profile_routes import profile_moon, require_consent
 
 router = APIRouter(prefix="/v1", tags=["muhurta"], dependencies=[Depends(limit("kundli", "rate_limit_panchang_per_minute"))])
 
-TaskId = Literal["travel", "business", "vehicle", "housewarming", "property"]
+TaskId = Literal["travel", "business", "vehicle", "housewarming", "property", "marriage", "celebration", "job", "study"]
 Direction = Literal["east", "south", "west", "north"]
 MAX_DAYS = 62
 
@@ -156,3 +156,66 @@ def my_muhurta(
     nak = _birth_nakshatra(user, task)
     result = _compute(muhurta.evaluate_range, task, first, days, loc.latitude, loc.longitude, loc.timezone, direction, nak)
     return MuhurtaOut(task=task, timezone=loc.timezone, tara_applied=nak is not None, days=[_day_out(d) for d in result])
+
+
+# ---------------------------------------------------------------- pick a date: is it a good day for this?
+
+_ORDER = {"avoid": 0, "okay": 1, "good": 2, "best": 3}
+
+
+class BetterOut(BaseModel):
+    date: date_type
+    rating: Literal["best", "good", "okay", "avoid"]
+
+
+class DateCheckOut(BaseModel):
+    task: str
+    date: date_type
+    rating: Literal["best", "good", "okay", "avoid"]
+    reason: ReasonOut | None       # the one main reason, for everyone
+    full: bool                      # the rest below is Premium: empty for a free account
+    reasons: list[ReasonOut] = []   # every reason for or against
+    windows: list[WindowOut] = []   # the best times of the day
+    better: list[BetterOut] = []    # up to 3 nearby days that rate higher
+    tara_applied: bool = False      # your birth star was checked (travel, when the birth time is known)
+
+
+def free_tasks() -> set[str]:
+    from ..config import get_settings
+    return {t.strip() for t in get_settings().datecheck_free_tasks.split(",") if t.strip()}
+
+
+@router.get("/me/datecheck", response_model=DateCheckOut)
+def date_check(
+    task: TaskId, date: date_type, place_id: int | None = None, direction: Direction | None = None,
+    user: User = Depends(require_consent), db: Session = Depends(get_db),
+) -> DateCheckOut:
+    """Is this date a good day for this? Every account gets the verdict and its main reason for the few activities in
+    ``datecheck_free_tasks``; the other activities, and the full answer (all reasons, the best times, better days nearby),
+    are Premium."""
+    premium = is_premium(user)
+    if not premium and task not in free_tasks():
+        raise HTTPException(status_code=402, detail="premium_required")
+    loc = _where(db, user, place_id)
+    check_date("date", date)
+    nak = _birth_nakshatra(user, task)
+    days = _compute(muhurta.evaluate_range, task, date, 1, loc.latitude, loc.longitude, loc.timezone, direction, nak)
+    d = days[0]
+    main = d.avoid[0] if d.avoid else (d.windows[0].reasons[0] if d.windows and d.windows[0].reasons else None)
+    out = DateCheckOut(task=task, date=date, rating=d.rating,
+                       reason=ReasonOut(en=main.en, hi=main.hi) if main else None, full=premium)
+    if not premium:
+        return out
+    seen: dict[str, ReasonOut] = {}
+    for r in (d.avoid or [r for w in d.windows for r in w.reasons]):
+        seen.setdefault(r.en, ReasonOut(en=r.en, hi=r.hi))
+    out.reasons = list(seen.values())
+    out.windows = _day_out(d).windows
+    out.tara_applied = nak is not None
+    if _ORDER[d.rating] < _ORDER["best"]:
+        first = max(date, service.today_in(loc.timezone))
+        check_date("end", first + timedelta(days=30))
+        ahead = _compute(muhurta.evaluate_range, task, first, 30, loc.latitude, loc.longitude, loc.timezone, direction, nak)
+        out.better = [BetterOut(date=x.date, rating=x.rating) for x in ahead
+                      if x.date != date and _ORDER[x.rating] > _ORDER[d.rating]][:3]
+    return out

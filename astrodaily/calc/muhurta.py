@@ -35,6 +35,7 @@ ASHWINI, ROHINI, MRIGASHIRA, PUNARVASU, PUSHYA = 0, 3, 4, 6, 7
 UTTARA_PHALGUNI, HASTA, CHITRA, SWATI, ANURADHA = 11, 12, 13, 14, 16
 UTTARA_ASHADHA, SHRAVANA, DHANISHTA, UTTARA_BHADRAPADA, REVATI = 20, 21, 22, 25, 26
 MULA, PURVA_ASHADHA, PURVA_BHADRAPADA = 18, 19, 24
+MAGHA = 9
 
 # Disha Shool: the directions a weekday is avoided for a journey (Sunday = 0). Sources: astromedha and vedicbirth give the
 # whole table, dekhopanchang the East-Saturday, South-Thursday and West-Sunday examples, Muhurta Cintamani 11.10 the same.
@@ -82,6 +83,21 @@ TASKS: dict[str, Task] = {t.id: t for t in (
          frozenset({ROHINI, UTTARA_PHALGUNI, UTTARA_ASHADHA, UTTARA_BHADRAPADA, MRIGASHIRA, ANURADHA, REVATI,
                     PUNARVASU, MULA, PURVA_ASHADHA, PURVA_BHADRAPADA}),
          nakshatra_required=True, rikta=True, adhika=True, pitru=True),
+    # The four below were added for "pick a date" (2026-12). Draft: marriage uses the nakshatras the Vivaha texts agree on
+    # (Muhurta Chintamani) and the general bans; it does not match the two charts, which a real wedding date needs.
+    Task("marriage", frozenset({1, 3, 4, 5}), TUE_SAT,
+         frozenset({ROHINI, MRIGASHIRA, MAGHA, UTTARA_PHALGUNI, HASTA, SWATI, ANURADHA, MULA, UTTARA_ASHADHA,
+                    UTTARA_BHADRAPADA, REVATI}),
+         nakshatra_required=True, rikta=True, adhika=True, pitru=True, chaturmas=True, kharmas=True, asta=True),
+    Task("celebration", frozenset({1, 3, 4, 5}), frozenset({2}),
+         frozenset({ROHINI, MRIGASHIRA, PUNARVASU, PUSHYA, UTTARA_PHALGUNI, HASTA, CHITRA, ANURADHA, SHRAVANA, REVATI}),
+         rikta=True, pitru=True),
+    Task("job", frozenset({1, 3, 4, 5}), frozenset({2}),
+         frozenset({ASHWINI, MRIGASHIRA, PUSHYA, HASTA, CHITRA, ANURADHA, SHRAVANA, DHANISHTA, REVATI}),
+         rikta=True, pitru=True),
+    Task("study", WED_THU_FRI, TUE_SAT,
+         frozenset({ASHWINI, MRIGASHIRA, PUNARVASU, PUSHYA, HASTA, CHITRA, SWATI, SHRAVANA, DHANISHTA, REVATI}),
+         rikta=True),
 )}
 
 # Why a day is avoided, in English and Hindi.

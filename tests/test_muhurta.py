@@ -212,7 +212,7 @@ def test_bad_input_and_no_login(api, fake_store):
     h = login(api)
     profile(api, h)
     buy(api, h)
-    assert get(api, h, task="marriage").status_code == 422
+    assert get(api, h, task="skydiving").status_code == 422
     assert get(api, h, task="travel", days=63).status_code == 422
     assert get(api, h, task="travel", days=0).status_code == 422
     assert get(api, h, task="travel", start="1700-01-01").status_code == 422
@@ -279,7 +279,7 @@ def test_day_detail_rejects_bad_input(api, fake_store):
     h = login(api)
     profile(api, h)
     buy(api, h)
-    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "marriage"}).status_code == 422
+    assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "skydiving"}).status_code == 422
     assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel", "date": "1700-01-01"}).status_code == 422
     assert api.get("/v1/me/muhurta/day", params={"task": "travel"}).status_code == 401
 
@@ -317,3 +317,58 @@ def test_direction_and_the_birth_star_check_over_the_api(api, fake_store, paywal
     assert api.get("/v1/me/muhurta/day", headers=h, params={**day, "direction": "up"}).status_code == 422
     assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "vehicle", "date": "2026-12-03"}).json()["tara_applied"] is False
     assert get(api, h, task="travel", days=2).json()["tara_applied"] is True
+
+
+
+# ---------------------------------------------------------------- pick a date
+
+def check(api, h, **p):
+    return api.get("/v1/me/datecheck", headers=h, params=p)
+
+
+def test_new_activities_exist_and_marriage_is_strict():
+    for t in ("marriage", "celebration", "job", "study"):
+        assert t in muhurta.TASKS
+    m = muhurta.TASKS["marriage"]
+    assert m.nakshatra_required and m.chaturmas and m.kharmas and m.asta
+    assert muhurta.MAGHA in m.good_nakshatras and 1 in m.good_weekdays
+
+
+def test_a_free_account_gets_the_verdict_and_one_reason_for_a_few_activities(api, fake_store, paywall):
+    h = login(api)
+    profile(api, h)
+    r = check(api, h, task="celebration", date="2026-12-04")
+    assert r.status_code == 200
+    j = r.json()
+    assert j["rating"] in ("best", "good", "okay", "avoid") and j["full"] is False
+    assert j["reasons"] == [] and j["windows"] == [] and j["better"] == []
+    assert check(api, h, task="travel", date="2026-12-04").status_code == 200
+    assert check(api, h, task="job", date="2026-12-04").status_code == 200
+
+
+def test_the_other_activities_are_premium(api, fake_store, paywall):
+    h = login(api)
+    profile(api, h)
+    for t in ("marriage", "business", "vehicle", "housewarming", "property", "study"):
+        assert check(api, h, task=t, date="2026-12-04").status_code == 402, t
+
+
+def test_premium_gets_everything_and_better_days_rate_higher(api, fake_store, paywall):
+    h = login(api)
+    profile(api, h)
+    buy(api, h)
+    order = {"avoid": 0, "okay": 1, "good": 2, "best": 3}
+    j = check(api, h, task="marriage", date="2026-12-01").json()
+    assert j["full"] is True and j["reasons"]
+    assert len(j["better"]) <= 3
+    for b in j["better"]:
+        assert order[b["rating"]] > order[j["rating"]] and b["date"] != "2026-12-01"
+    assert check(api, h, task="travel", date="2026-12-03").json()["tara_applied"] is True
+
+
+def test_the_date_check_needs_a_login_and_a_sane_date(api, fake_store, paywall):
+    assert api.get("/v1/me/datecheck", params={"task": "travel", "date": "2026-12-04"}).status_code in (401, 403)
+    h = login(api)
+    profile(api, h)
+    assert check(api, h, task="travel", date="not-a-date").status_code == 422
+    assert check(api, h, task="skydiving", date="2026-12-04").status_code == 422

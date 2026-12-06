@@ -35,7 +35,7 @@ def get_llm_client() -> LlmClient | None:
     return GeminiClient(s.gemini_api_key, s.gemini_model, s.chat_max_output_tokens, s.chat_timeout_seconds)
 
 
-TOPICS = ("planet", "today", "week", "worship", "chart", "period", "calendar", "moon")
+TOPICS = ("planet", "today", "week", "worship", "chart", "period", "calendar", "moon", "datecheck")
 
 
 class ConversationIn(BaseModel):

@@ -141,3 +141,6 @@ rule of the classical texts. The app says so under the Muhurta page.
   delivery from the first drive (it only says other gentle nakshatras are also good to drive a vehicle the first time);
   dekhopanchang and astromedha had no readable vehicle page. With no second source for a different rule set the two stay
   one task.
+
+## Pick a date (2026-12)
+`GET /v1/me/datecheck?task=&date=` answers "is this date good for this?". Tasks now also include `marriage` (the Vivaha nakshatras with the general bans; it does not match two charts), `celebration`, `job` and `study` (draft rule sets, same status as the rest: a Jyotish reviewer must approve them). A free account can check the tasks in `datecheck_free_tasks` (travel, celebration, job) and gets the rating and one main reason; every other task is a 402. Premium gets all reasons, the best times and up to 3 better days in the next 30 days.

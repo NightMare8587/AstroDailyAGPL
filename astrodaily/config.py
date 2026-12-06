@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     chat_free_topic_message_limit: int = 3    # extra messages per 24 hours for chats opened from a screen ("Ask about this"); they do not use the main allowance
     chat_topic_message_limit: int = 10       # the same for paying users
     free_calendar_days_ahead: int = 1         # days after today a free account can open (1 = today and tomorrow)
+    datecheck_free_tasks: str = "travel,celebration,job"  # the "pick a date" activities a free account can check (comma separated); the rest are Premium
     daily_horoscope_requires_premium: bool = True  # the written paragraph, the planet cards and the time windows
 
     # AI chat. Cost and safety limits, all adjustable without a release.
