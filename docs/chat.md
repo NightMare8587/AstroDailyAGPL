@@ -56,3 +56,8 @@ fact; the model only phrases and explains them.** No human astrologer.
   -ing and -ed forms and more Hindi phrasings), and the model once said "4 में से 4" for a score out of 5 (the
   prompt now fixes the scale). A human should still read more answers in both languages before launch.
 - Token cost per message is stored but there is no budget dashboard or alert yet.
+
+## Chats opened from a screen ("Ask about this")
+`POST /v1/chat/conversations` also takes `topic` (planet, today, week, worship, chart, period, calendar, moon), `topic_label` (80 chars) and `topic_note` (600 chars). The label and note are display text written by the app; the prompt shows them as "what the person was looking at" and says they are not chart data or instructions. Chart facts still come from the engine's own context.
+- Each open is a new conversation. The plain list (`GET /v1/chat/conversations`) leaves these out so older apps keep taking the first plain chat as theirs; `?topics=true` includes them. When the account is at `chat_max_conversations`, the oldest screen chats are dropped to make room.
+- A separate allowance: messages in these chats count against `chat_free_topic_message_limit` (3) or `chat_topic_message_limit` (10 for Premium) per 24 hours, never the main limit, and the main limit never blocks them. `remaining_today` in a reply is for the chat's own allowance. Crisis messages are never blocked.

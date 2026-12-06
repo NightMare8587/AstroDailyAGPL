@@ -6,12 +6,12 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
-from ..billing.service import chat_limit
+from ..chat.service import remaining_for
 from ..chat import service as chat
 from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
@@ -35,8 +35,14 @@ def get_llm_client() -> LlmClient | None:
     return GeminiClient(s.gemini_api_key, s.gemini_model, s.chat_max_output_tokens, s.chat_timeout_seconds)
 
 
+TOPICS = ("planet", "today", "week", "worship", "chart", "period", "calendar", "moon")
+
+
 class ConversationIn(BaseModel):
     profile_id: uuid.UUID | None = None  # default: your first profile
+    topic: str | None = None  # opened from a screen: one of TOPICS
+    topic_label: str | None = Field(None, max_length=80)  # what the person was looking at, in a few words
+    topic_note: str | None = Field(None, max_length=600)  # a few plain facts shown on that screen (display text, not chart data)
 
 
 class MessageIn(BaseModel):
@@ -57,6 +63,8 @@ class ConversationOut(BaseModel):
     id: uuid.UUID
     profile_id: uuid.UUID | None
     title: str | None
+    topic: str | None = None
+    topic_label: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -72,7 +80,7 @@ class ReplyOut(BaseModel):
 
 
 def _conv_out(c: ChatConversation) -> ConversationOut:
-    return ConversationOut(id=c.id, profile_id=c.profile_id, title=c.title, created_at=c.created_at,
+    return ConversationOut(id=c.id, profile_id=c.profile_id, title=c.title, topic=c.topic, topic_label=c.topic_label, created_at=c.created_at,
                            updated_at=c.updated_at)
 
 
@@ -98,18 +106,32 @@ def create_conversation(body: ConversationIn, user: User = Depends(require_conse
         profile = db.get(BirthProfile, body.profile_id)
         if profile is None or profile.user_id != user.id:
             raise HTTPException(status_code=404, detail="Profile not found")
+    if body.topic is not None and body.topic not in TOPICS:
+        raise HTTPException(status_code=422, detail="Unknown topic")
+    cap = get_settings().chat_max_conversations
     count = db.scalar(select(func.count(ChatConversation.id)).where(ChatConversation.user_id == user.id)) or 0
-    if count >= get_settings().chat_max_conversations:
+    if count >= cap and body.topic is not None:  # screen chats are throwaway: make room by dropping the oldest of them
+        old = db.scalars(select(ChatConversation).where(ChatConversation.user_id == user.id, ChatConversation.topic.is_not(None))
+                         .order_by(ChatConversation.updated_at).limit(count - cap + 1)).all()
+        for o in old:
+            db.delete(o)
+        db.flush()
+        count -= len(old)
+    if count >= cap:
         raise HTTPException(status_code=409, detail="Too many conversations. Delete an old one first.")
-    c = ChatConversation(user_id=user.id, profile_id=profile.id)
+    label = " ".join(body.topic_label.split()) if body.topic_label else None
+    note = " ".join(body.topic_note.split()) if body.topic_note else None
+    c = ChatConversation(user_id=user.id, profile_id=profile.id, topic=body.topic, topic_label=label or None,
+                         topic_note=note or None, title=label[:80] if (body.topic and label) else None)
     db.add(c)
     db.commit()
     return _conv_out(c)
 
 
 @router.get("/conversations", response_model=list[ConversationOut])
-def list_conversations(user: User = Depends(require_consent)) -> list[ConversationOut]:
-    return [_conv_out(c) for c in user.conversations]
+def list_conversations(topics: bool = False, user: User = Depends(require_consent)) -> list[ConversationOut]:
+    """The ongoing chats; chats opened from a screen are left out unless ?topics=true (older apps take the first one as theirs)."""
+    return [_conv_out(c) for c in user.conversations if topics or c.topic is None]
 
 
 @router.get("/conversations/{conv_id}", response_model=ConversationDetail)
@@ -136,7 +158,7 @@ def send_message(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(requi
         raise HTTPException(status_code=429, detail="Daily message limit reached. Please come back tomorrow.")
     except LlmError:
         raise HTTPException(status_code=503, detail="The guide is unavailable right now. Please try again shortly.")
-    return ReplyOut(reply=_msg_out(reply), remaining_today=max(0, chat_limit(user) - chat.messages_today(db, user)),
+    return ReplyOut(reply=_msg_out(reply), remaining_today=remaining_for(db, user, conv),
                     disclaimer=dict(DISCLAIMER))
 
 
@@ -173,7 +195,7 @@ def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depend
             kind, value = pending
             if kind == "done":
                 yield _sse("done", {"reply": _msg_out(value).model_dump(mode="json"),
-                                    "remaining_today": max(0, chat_limit(user) - chat.messages_today(db, user)),
+                                    "remaining_today": remaining_for(db, user, conv),
                                     "disclaimer": dict(DISCLAIMER)})
             else:
                 yield _sse(kind, {"text": value})

@@ -622,3 +622,81 @@ def test_deleting_a_chat_does_not_give_the_daily_messages_back(ready, monkeypatc
             assert db.scalar(select(func.count(ChatUsage.id))) == 0
     finally:
         get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------- chats opened from a screen
+
+def topic_convo(client, h, **extra):
+    body = {"topic": "worship", "topic_label": "Tuesday: Hanuman", "topic_note": "mantra and japa for Hanuman", **extra}
+    return convo(client, h, **body)
+
+
+def test_screen_chat_puts_what_the_person_saw_in_the_prompt(ready):
+    api, h = ready
+    llm = use_llm(FakeLlm("ok"))
+    cid = topic_convo(api, h)
+    assert say(api, h, cid).status_code == 200
+    system = llm.calls[0][0]
+    assert "OPENED THIS CHAT FROM A SCREEN" in system and "Tuesday: Hanuman - mantra and japa for Hanuman" in system
+    assert "never promise results" in system
+
+
+def test_a_plain_chat_has_no_screen_section(ready):
+    api, h = ready
+    llm = use_llm(FakeLlm("ok"))
+    assert say(api, h, convo(api, h)).status_code == 200
+    assert "OPENED THIS CHAT FROM A SCREEN" not in llm.calls[0][0]
+
+
+def test_unknown_topic_is_refused(ready):
+    api, h = ready
+    r = api.post("/v1/chat/conversations", headers=h, json={"topic": "casino"})
+    assert r.status_code == 422
+
+
+def test_screen_chats_have_their_own_allowance(ready, monkeypatch):
+    api, h = ready
+    s = get_settings()
+    monkeypatch.setattr(s, "chat_free_daily_message_limit", 1)
+    monkeypatch.setattr(s, "chat_free_topic_message_limit", 2)
+    use_llm(FakeLlm("ok", "ok", "ok", "ok", "ok"))
+    main = convo(api, h)
+    t = topic_convo(api, h)
+    assert say(api, h, main).json()["remaining_today"] == 0
+    assert say(api, h, main).status_code == 429          # the main allowance is used up...
+    r = say(api, h, t)
+    assert r.status_code == 200 and r.json()["remaining_today"] == 1   # ...the screen one is untouched
+    assert say(api, h, t).status_code == 200
+    assert say(api, h, t).status_code == 429             # and it has its own end
+    assert say(api, h, main).status_code == 429
+
+
+def test_screen_messages_do_not_use_the_main_allowance(ready, monkeypatch):
+    api, h = ready
+    monkeypatch.setattr(get_settings(), "chat_free_daily_message_limit", 1)
+    use_llm(FakeLlm("ok", "ok"))
+    assert say(api, h, topic_convo(api, h)).status_code == 200
+    assert say(api, h, convo(api, h)).status_code == 200
+
+
+def test_the_list_hides_screen_chats_unless_asked(ready):
+    api, h = ready
+    main = convo(api, h)
+    t = topic_convo(api, h)
+    plain = api.get("/v1/chat/conversations", headers=h).json()
+    assert [c["id"] for c in plain] == [main]
+    every = api.get("/v1/chat/conversations?topics=true", headers=h).json()
+    assert {c["id"] for c in every} == {main, t}
+    assert next(c for c in every if c["id"] == t)["topic"] == "worship"
+
+
+def test_a_full_account_drops_the_oldest_screen_chat_to_make_room(ready, monkeypatch):
+    api, h = ready
+    monkeypatch.setattr(get_settings(), "chat_max_conversations", 2)
+    main = convo(api, h)
+    first = topic_convo(api, h)
+    second = topic_convo(api, h)
+    ids = {c["id"] for c in api.get("/v1/chat/conversations?topics=true", headers=h).json()}
+    assert ids == {main, second} and first not in ids
+    full = api.post("/v1/chat/conversations", headers=h, json={})
+    assert full.status_code == 409  # a plain chat is never dropped to make room

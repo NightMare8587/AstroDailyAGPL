@@ -31,6 +31,13 @@ def chat_limit(user: User) -> int:
     return s.chat_daily_message_limit if is_premium(user) else s.chat_free_daily_message_limit
 
 
+def chat_topic_limit(user: User) -> int:
+    """Messages allowed per rolling 24 hours in chats opened from a screen: a separate allowance."""
+    from ..config import get_settings
+    s = get_settings()
+    return s.chat_topic_message_limit if is_premium(user) else s.chat_free_topic_message_limit
+
+
 class TokenBelongsToSomeoneElse(Exception):
     pass
 

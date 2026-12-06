@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..billing.service import chat_limit
+from ..billing.service import chat_limit, chat_topic_limit
 from ..config import get_settings
 from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, User
 from .context import build_context
@@ -22,10 +22,20 @@ class DailyLimitReached(Exception):
     pass
 
 
-def messages_today(db: Session, user: User, now: datetime | None = None) -> int:
+def messages_today(db: Session, user: User, now: datetime | None = None, topic: bool = False) -> int:
+    """Messages sent in the last 24 hours: the main allowance, or (topic=True) the one for chats opened from a screen."""
     since = (now or datetime.now(timezone.utc)) - timedelta(hours=24)
     # Counted from a log that is not part of any chat, so clearing a chat does not give the messages back.
-    return db.scalar(select(func.count(ChatUsage.id)).where(ChatUsage.user_id == user.id, ChatUsage.created_at >= since)) or 0
+    return db.scalar(select(func.count(ChatUsage.id)).where(ChatUsage.user_id == user.id, ChatUsage.created_at >= since,
+                                                              ChatUsage.topic == topic)) or 0
+
+
+def limit_for(user: User, conv: ChatConversation) -> int:
+    return chat_topic_limit(user) if conv.topic else chat_limit(user)
+
+
+def remaining_for(db: Session, user: User, conv: ChatConversation) -> int:
+    return max(0, limit_for(user, conv) - messages_today(db, user, topic=bool(conv.topic)))
 
 
 def _title(text: str) -> str:
@@ -50,7 +60,7 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     s = get_settings()
     crisis = is_crisis(text)
     # The daily cap protects cost; it must never stand between a person in distress and the helpline answer.
-    if not crisis and messages_today(db, user) >= chat_limit(user):
+    if not crisis and messages_today(db, user, topic=bool(conv.topic)) >= limit_for(user, conv):
         raise DailyLimitReached
     if crisis:
         return _Prep(True)
@@ -60,7 +70,7 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     if profile is None:
         raise LlmError("no profile")
     history = [Turn(m.role, m.text) for m in _unsummarised(conv)[-s.chat_history_messages:]]
-    return _Prep(False, system_prompt(lang, build_context(user, profile), conv.summary), history + [Turn("user", text)])
+    return _Prep(False, system_prompt(lang, build_context(user, profile), conv.summary, _topic(conv)), history + [Turn("user", text)])
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
@@ -77,7 +87,7 @@ def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str
            result: LlmResult | None) -> ChatMessage:
     now = datetime.now(timezone.utc)
     conv.messages.append(ChatMessage(role="user", text=text, lang=lang, source="user", created_at=now))
-    db.add(ChatUsage(user_id=conv.user_id, created_at=now))
+    db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=bool(conv.topic)))
     msg = ChatMessage(role="assistant", text=reply, lang=lang, source=source, model=result.model if result else None,
                       tokens_in=result.tokens_in if result else None, tokens_out=result.tokens_out if result else None,
                       created_at=now + timedelta(microseconds=1))
@@ -148,3 +158,9 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
     msg = _store(db, conv, text, lang, reply, source, result)
     yield "done", msg
     compact(db, conv, client)
+
+
+def _topic(conv: ChatConversation) -> str | None:
+    if not conv.topic:
+        return None
+    return " - ".join(x for x in (conv.topic_label, conv.topic_note) if x)

@@ -318,6 +318,10 @@ class ChatConversation(Base):
     profile_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("birth_profiles.id", ondelete="CASCADE"), nullable=True, index=True)
     title: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    # Set when the chat was opened from a screen ("Ask about this"): which screen, what the person was looking at.
+    topic: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    topic_label: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    topic_note: Mapped[str | None] = mapped_column(String(600), nullable=True)
     # Older messages are folded into this short summary so the model keeps the thread without an ever-growing prompt.
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     summarized_through: Mapped[int | None] = mapped_column(Integer, nullable=True)  # last message id inside the summary
@@ -338,6 +342,7 @@ class ChatUsage(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    topic: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # counted in the "ask about this" allowance
 
 
 class ChatMessage(Base):
