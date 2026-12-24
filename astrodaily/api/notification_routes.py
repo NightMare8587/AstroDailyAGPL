@@ -40,6 +40,7 @@ class PrefsIn(BaseModel):
     transit_enabled: bool | None = Field(default=None, description="Alerts when a planet changes sign or turns retrograde")
     extras_enabled: bool | None = Field(default=None, description="Birthday, Moon days, week preview, evening and bedtime tips: at most one a day")
     worship_enabled: bool | None = Field(default=None, description="The weekday worship reminder (off until turned on)")
+    offers_enabled: bool | None = None
 
 
 class PrefsOut(BaseModel):
@@ -48,6 +49,7 @@ class PrefsOut(BaseModel):
     transit_enabled: bool
     extras_enabled: bool
     worship_enabled: bool
+    offers_enabled: bool
     language: str
     devices: list[DeviceOut]
     # Messages need a birth profile (the card is personal) and at least one active device.
@@ -78,6 +80,7 @@ def _prefs_out(user: User) -> PrefsOut:
     return PrefsOut(
         daily_enabled=enabled, daily_time=p.daily_time if p else time(7, 30),
         transit_enabled=transit, extras_enabled=extras, worship_enabled=worship, language=user.language,
+        offers_enabled=p.offers_enabled if p else True,
         devices=[_device_out(d) for d in user.devices],
         ready_to_send=bool((enabled or transit or extras or worship) and user.profiles and any(d.disabled_at is None for d in user.devices)),
     )
@@ -101,10 +104,21 @@ def set_notifications(body: PrefsIn, user: User = Depends(require_consent),
         p.extras_enabled = body.extras_enabled
     if body.worship_enabled is not None:
         p.worship_enabled = body.worship_enabled
+    if body.offers_enabled is not None:
+        p.offers_enabled = body.offers_enabled
     if body.daily_time is not None:
         p.daily_time = body.daily_time.replace(second=0, microsecond=0, tzinfo=None)
     db.commit()
     return _prefs_out(user)
+
+
+@router.post("/paywall-seen", status_code=204)
+def mark_paywall_seen(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    now = utcnow()
+    db.execute(update(User).where(User.id == user.id,
+                                  (User.paywall_seen_at.is_(None) | (User.paywall_seen_at < now)))
+               .values(paywall_seen_at=now).execution_options(synchronize_session=False))
+    db.commit()
 
 
 @router.post("/devices", response_model=DeviceOut, status_code=201)

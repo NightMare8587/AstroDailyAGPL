@@ -61,7 +61,7 @@ def record_purchase(db: Session, user: User, info: PurchaseInfo, token: str, sou
 def refresh(db: Session, sub: Subscription, info: PurchaseInfo, revoked: bool = False) -> Subscription:
     """What the store says now about a purchase we already know: renewal moves the expiry on, cancelling stops
     auto-renewal, a refund ends access at once."""
-    sub.expires_at, sub.auto_renewing = info.expires_at, info.auto_renewing
+    sub.expires_at, sub.auto_renewing, sub.trial = info.expires_at, info.auto_renewing, info.trial
     if revoked or info.revoked:
         sub.revoked_at = sub.revoked_at or utc_now()
     db.commit()

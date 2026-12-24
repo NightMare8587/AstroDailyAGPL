@@ -251,6 +251,7 @@ class NotificationExport(BaseModel):
     transit_enabled: bool = False
     extras_enabled: bool = False
     worship_enabled: bool = False
+    offers_enabled: bool = True
     devices: list[DeviceExport]
 
 
@@ -297,6 +298,7 @@ class MatchSummaryExport(BaseModel):
 class ExportOut(BaseModel):
     account: UserOut
     consented_at: datetime | None
+    paywall_seen_at: datetime | None = None
     profiles: list[ProfileOut]
     horoscope_feedback: list[FeedbackExport] = []
     notifications: NotificationExport | None = None
@@ -312,6 +314,7 @@ class ExportOut(BaseModel):
 def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
     """Everything we hold about the signed-in user, in one response."""
     return ExportOut(account=UserOut.from_user(user), consented_at=user.consented_at,
+                     paywall_seen_at=user.paywall_seen_at,
                      profiles=[ProfileOut.from_profile(p) for p in user.profiles],
                      horoscope_feedback=[FeedbackExport(subject=f.subject, date=f.local_date, rating=f.rating,
                                                         felt_accurate=f.felt_accurate, created_at=f.created_at)
@@ -344,5 +347,6 @@ def _notifications_export(user: User) -> NotificationExport | None:
         transit_enabled=bool(p and p.transit_enabled),
         extras_enabled=bool(p and p.extras_enabled),
         worship_enabled=bool(p and p.worship_enabled),
+        offers_enabled=p.offers_enabled if p else True,
         devices=[DeviceExport(platform=d.platform, created_at=d.created_at, last_seen_at=d.last_seen_at,
                               active=d.disabled_at is None) for d in user.devices])

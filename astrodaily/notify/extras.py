@@ -29,6 +29,7 @@ from ..models import BirthProfile, NotificationLog, NotificationPrefs, User, pri
 from .dispatch import MAX_ATTEMPTS, RunResult, claim, user_location
 from .inbox import record as record_inbox
 from .message import daily_push
+from .offers import WEEK, WEEK_PREVIEW, has_week_delivery, lock_user, offers_enabled
 from .sender import Push, Sender
 from .transit import events_between
 
@@ -207,7 +208,7 @@ def week_ahead(c: Ctx) -> Plan | None:
             body = _t("{b} looks best for you this week. Take {s} slowly. Tap to see all seven days.",
                       "इस हफ़्ते {b} आपके लिए सबसे अच्छा दिखता है। {s} को धीरे लें। सातों दिन देखने के लिए टैप करें।", c,
                       b=wd[best[1].weekday()], s=wd[slow[1].weekday()])
-    return Plan("x:week", time(18, 0), Push(title, body, {"type": "week", "click_action": "week"}))
+    return Plan(WEEK_PREVIEW, time(18, 0), Push(title, body, {"type": "week", "click_action": "week"}))
 
 
 # ------------------------------------------------------------------ bedtime and tomorrow
@@ -292,10 +293,21 @@ def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime
         if not timedelta(0) <= local_now - due <= timedelta(minutes=max_late_minutes):
             out.skipped += 1
             continue
+        check_week_offer = plan.kind == WEEK_PREVIEW and not ctx.premium and get_settings().offers_live
+        if check_week_offer:
+            if not dry_run:
+                user = lock_user(db, user.id)
+            if user is None or offers_enabled(user) or has_week_delivery(db, user, day, WEEK):
+                if not dry_run:
+                    db.rollback()
+                out.skipped += 1
+                continue
         if dry_run:
             out.sent += 1
             continue
         if not claim(db, user, day, plan.kind):
+            if check_week_offer:
+                db.rollback()
             out.skipped += 1
             continue
         db.commit()  # the claim is durable before anything is sent

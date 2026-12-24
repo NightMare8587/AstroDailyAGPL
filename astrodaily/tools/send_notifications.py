@@ -1,4 +1,4 @@
-"""Send the push messages that are due now: the daily card, the planet change alerts, the extras and the worship reminder.
+"""Send the push messages that are due now: daily cards, planet alerts, extras, worship reminders and Premium offers.
 
     python -m astrodaily.tools.send_notifications [--dry-run]
 
@@ -17,6 +17,7 @@ from ..content.catalog import load_catalog
 from ..db import normalize_database_url
 from ..notify.dispatch import run_once
 from ..notify.extras import run_extras_once
+from ..notify.offers import run_offers_once
 from ..notify.sender import LogSender, make_sender
 from ..notify.transit import run_transit_once
 from ..notify.worship import run_worship_once
@@ -39,11 +40,13 @@ def main(argv: list[str] | None = None) -> int:
         extras = run_extras_once(db, sender, load_catalog(db), max_late_minutes=s.notify_max_late_minutes,
                                  dry_run=args.dry_run)
         worship = run_worship_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
+        offers = run_offers_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
     print(res)
     print("transit alerts:", alerts)
     print("extras:", extras)
     print("worship:", worship)
-    return 1 if res.errors or alerts.errors or extras.errors or worship.errors else 0
+    print("offers:", offers)
+    return 1 if any(run.errors for run in (res, alerts, extras, worship, offers)) else 0
 
 
 if __name__ == "__main__":

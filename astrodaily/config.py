@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     admin_api_key: str | None = None
     # Longest a daily message may be late (cron down, restarts) before the day is skipped, in minutes.
     notify_max_late_minutes: int = 180
+    offers_live: bool = False  # turn on after the app has the Offers switch
+    offer_trial_live: bool = False  # turn on after Google Play makes the trial available
 
     # Subscriptions. "none": purchases are refused; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"

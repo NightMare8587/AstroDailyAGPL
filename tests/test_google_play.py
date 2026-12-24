@@ -7,6 +7,7 @@ import pytest
 
 from astrodaily.billing import google_play
 from astrodaily.billing.google_play import GoogleVerifier
+from astrodaily.billing.service import aware
 from astrodaily.billing.verify import InvalidPurchase, StoreUnavailable
 from astrodaily.config import get_settings
 from astrodaily.models import Subscription, User
@@ -160,6 +161,20 @@ def test_buying_over_the_api_with_google(client, google):
     assert google.posts  # acknowledged
 
 
+def test_play_free_trial_is_labelled_until_it_renews(client, rtdn):
+    h = login(client)
+    trial = purchase(days=7)
+    trial["lineItems"][0]["offerPhase"] = {"freeTrial": {}}
+    rtdn.reply = Reply(200, trial)
+    r = buy(client, h)
+    assert r.status_code == 200 and r.json()["premium"] and r.json()["trial"]
+    assert rtdn.posts
+    rtdn.reply = Reply(200, purchase(days=37))
+    assert push(client, ntype=2).status_code == 204
+    r = client.get("/v1/me/subscription", headers=h)
+    assert r.json()["premium"] and r.json()["trial"] is False
+
+
 def test_the_api_refuses_a_wrong_plan_and_reports_store_trouble(client, google):
     h = login(client)
     assert buy(client, h, plan="yearly").status_code == 422
@@ -214,7 +229,7 @@ def test_a_renewal_moves_the_expiry_on(client, rtdn):
     assert push(client, ntype=2).status_code == 204
     with client.session_factory() as db:
         s = db.query(Subscription).one()
-        assert s.expires_at.replace(tzinfo=timezone.utc) == NOW + timedelta(days=60)
+        assert aware(s.expires_at) == NOW + timedelta(days=60)
 
 
 def test_cancelling_stops_renewal_but_not_access(client, rtdn):

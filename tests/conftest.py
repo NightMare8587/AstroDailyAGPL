@@ -74,7 +74,7 @@ def engine(request):
         get_settings.cache_clear()
     eng = create_engine(normalize_database_url(url))
     with eng.begin() as conn:
-        conn.execute(text("TRUNCATE users, places, content_snippets CASCADE"))
+        conn.execute(text("TRUNCATE users, places, content_snippets, sound_tracks CASCADE"))
     yield eng
     eng.dispose()
 

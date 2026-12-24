@@ -75,7 +75,8 @@ class GoogleVerifier:
         if state not in ACCESS_STATES:  # expired, on hold or paused: no access now
             expires = min(expires, now)
         renewing = bool((item.get("autoRenewingPlan") or {}).get("autoRenewEnabled"))
-        return PurchaseInfo(plan, expires, renewing, False)
+        trial = "freeTrial" in (item.get("offerPhase") or {})
+        return PurchaseInfo(plan, expires, renewing, trial)
 
     def verify(self, product_id: str | None, purchase_token: str, now: datetime) -> PurchaseInfo:
         data = self.fetch(purchase_token)

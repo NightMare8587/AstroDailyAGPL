@@ -34,6 +34,8 @@ class User(Base):
     consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    paywall_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    offers_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Widget and notification ask tokens issued before this moment are refused (set on sign-out).
     widget_tokens_revoked_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -256,6 +258,7 @@ class NotificationPrefs(Base):
     extras_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # the weekday worship reminder ("Tuesday is Hanuman's day"); religious, so it is off until the person turns it on
     worship_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    offers_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")

@@ -33,7 +33,9 @@ def kinds(db):
     ((5, 15), "x:birthday", 10, 5),    # their birthday (born 15 May)
 ])
 def test_the_right_message_goes_out_at_its_time(db, day, kind, hour, minute):
-    mk(db)
+    u = mk(db)
+    u.notification_prefs.offers_enabled = False
+    db.commit()
     s = FakeSender()
     r = run(db, s, at(*day, hour, minute))
     assert (r.sent, r.failed) == (1, 0) and len(s.calls) == 1, s.calls
@@ -94,10 +96,13 @@ def test_dry_run_writes_and_sends_nothing(db):
 
 def test_week_preview_names_days_only_for_paying_users(db, monkeypatch):
     u = mk(db)
+    u.notification_prefs.offers_enabled = False
+    db.commit()
     s = FakeSender()
     run(db, s, at(11, 9, 18, 5))
     assert "Tap to see which days suit you" in s.calls[0][1].body
     assert s.calls[0][1].data["click_action"] == "week"
+    u.notification_prefs.offers_enabled = True
     monkeypatch.setattr(extras, "is_premium", lambda user: True)
     db.query(NotificationLog).delete()
     db.commit()
