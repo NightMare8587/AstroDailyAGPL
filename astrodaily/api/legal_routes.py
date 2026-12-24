@@ -14,7 +14,7 @@ from ..config import get_settings
 router = APIRouter(prefix="/legal", tags=["legal"], include_in_schema=False)
 
 SUPPORT_EMAIL = "support@astrodaily.co.in"  # the address on the website; LEGAL_CONTACT_EMAIL overrides it
-LAST_UPDATED = "29 November 2026"
+LAST_UPDATED = "24 December 2026"
 
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -91,6 +91,7 @@ _PRIVACY = """
 <li><b>About you:</b> first name, last name, date of birth, gender (optional), language, and your home city.</li>
 <li><b>Birth profiles:</b> the birth date, time and place (with its coordinates) that you enter for yourself or family, up to 5.</li>
 <li><b>Chat:</b> the messages you send the guide and its replies, so a conversation can continue.</li>
+<li>On Android, you can ask the guide from a notification, and the question and reply are saved in your chat.</li>
 <li><b>Feedback:</b> thumbs up or down on a day's card, and whether it felt accurate.</li>
 <li><b>Reminders:</b> once you allow notifications on your phone, the daily reminder, planet alerts and a few extra tips (birthday, Moon days, a Sunday week preview, a bedtime sound reminder and an evening look at tomorrow, at most one a day) are on by default, and a weekday worship reminder is there if you turn it on, and you can switch them off in the Me tab. The latest messages we sent you are kept for up to 30 days so the bell in the app can show one you missed. We keep your reminder time and your phone's notification token.</li>
 <li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase token. Google Play takes the payment; we never see or hold your card details.</li>

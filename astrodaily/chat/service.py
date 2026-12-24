@@ -1,5 +1,6 @@
 """One chat turn: safety check, build the prompt from the engine's facts, ask the model, check the reply, store."""
 import logging
+import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -16,6 +17,7 @@ from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
 from .safety import CRISIS_REPLY, FALLBACK_REPLY, breaks_tone_rules, is_crisis
 
 log = logging.getLogger("astrodaily.chat")
+USAGE_WINDOW = timedelta(hours=24)
 
 
 class DailyLimitReached(Exception):
@@ -24,7 +26,7 @@ class DailyLimitReached(Exception):
 
 def messages_today(db: Session, user: User, now: datetime | None = None, topic: bool = False) -> int:
     """Messages sent in the last 24 hours: the main allowance, or (topic=True) the one for chats opened from a screen."""
-    since = (now or datetime.now(timezone.utc)) - timedelta(hours=24)
+    since = (now or datetime.now(timezone.utc)) - USAGE_WINDOW
     # Counted from a log that is not part of any chat, so clearing a chat does not give the messages back.
     return db.scalar(select(func.count(ChatUsage.id)).where(ChatUsage.user_id == user.id, ChatUsage.created_at >= since,
                                                               ChatUsage.topic == topic)) or 0
@@ -36,6 +38,19 @@ def limit_for(user: User, conv: ChatConversation) -> int:
 
 def remaining_for(db: Session, user: User, conv: ChatConversation) -> int:
     return max(0, limit_for(user, conv) - messages_today(db, user, topic=bool(conv.topic)))
+
+
+def retry_after_seconds(db: Session, user: User, conv: ChatConversation) -> int:
+    """When usage will fall below the cap, even if it is currently over it after a plan change."""
+    cap = limit_for(user, conv)
+    if cap <= 0:
+        return int(USAGE_WINDOW.total_seconds())
+    usage = db.scalar(select(ChatUsage.created_at).where(ChatUsage.user_id == user.id, ChatUsage.topic == bool(conv.topic))
+                      .order_by(ChatUsage.created_at.desc()).offset(cap - 1).limit(1))
+    if usage is None:
+        return 1
+    usage = usage if usage.tzinfo else usage.replace(tzinfo=timezone.utc)
+    return max(1, math.ceil((usage + USAGE_WINDOW - datetime.now(timezone.utc)).total_seconds()))
 
 
 def _title(text: str) -> str:

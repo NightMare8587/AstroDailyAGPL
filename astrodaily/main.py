@@ -4,7 +4,7 @@ from . import __version__
 from .api.admin_routes import router as admin_router
 from .api.auth_routes import router as auth_router
 from .api.billing_routes import router as billing_router
-from .api.chat_routes import router as chat_router
+from .api.chat_routes import quick_ask_router, router as chat_router
 from .api.daily_text_routes import router as daily_text_router
 from .api.chart_kind_routes import router as chart_kind_router
 from .api.love_routes import router as love_router
@@ -39,6 +39,7 @@ app.include_router(user_router)
 app.include_router(export_router)
 app.include_router(notification_router)
 app.include_router(chat_router)
+app.include_router(quick_ask_router)
 app.include_router(billing_router)
 app.include_router(places_router)
 app.include_router(kundli_router)

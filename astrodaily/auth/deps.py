@@ -1,3 +1,5 @@
+import uuid
+from collections.abc import Callable
 from datetime import timezone
 
 import jwt
@@ -7,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db, get_optional_db
 from ..models import User
-from .tokens import decode_access_token, decode_widget_token
+from .tokens import decode_access_token, decode_ask_token, decode_widget_token
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -59,10 +61,23 @@ def get_widget_user(
     db: Session = Depends(get_db),
 ) -> User:
     """The user behind a widget token. Refused when the person signed out after the token was issued."""
+    return _get_background_user(creds, db, decode_widget_token)
+
+
+def get_ask_user(
+    creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    return _get_background_user(creds, db, decode_ask_token)
+
+
+def _get_background_user(
+    creds: HTTPAuthorizationCredentials | None, db: Session, decode: Callable[[str], tuple[uuid.UUID, int]],
+) -> User:
     if creds is None:
         raise HTTPException(status_code=401, detail="Not authenticated")
     try:
-        user_id, issued_us = decode_widget_token(creds.credentials)
+        user_id, issued_us = decode(creds.credentials)
     except (jwt.PyJWTError, ValueError):
         raise HTTPException(status_code=401, detail="Invalid or expired token")
     user = db.get(User, user_id)

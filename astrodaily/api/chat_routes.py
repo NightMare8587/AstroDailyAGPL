@@ -5,12 +5,14 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_current_user
+from ..auth.deps import get_ask_user, get_current_user
+from ..auth.tokens import create_ask_token
+from ..billing.service import is_premium
 from ..chat.service import remaining_for
 from ..chat import service as chat
 from ..chat.llm import GeminiClient, LlmClient, LlmError
@@ -23,8 +25,13 @@ from .profile_routes import require_consent
 
 Lang = Literal["en", "hi"]
 
-router = APIRouter(prefix="/v1/chat", tags=["chat"],
-                   dependencies=[Depends(limit("chat", "rate_limit_chat_per_minute"))])
+chat_rate_limit = Depends(limit("chat", "rate_limit_chat_per_minute"))
+router = APIRouter(prefix="/v1/chat", tags=["chat"], dependencies=[chat_rate_limit])
+quick_ask_router = APIRouter(prefix="/v1", tags=["chat"])
+
+NO_BIRTH_PROFILE = "Create a birth profile first (POST /v1/profiles)."
+DAILY_LIMIT = "Daily message limit reached. Please come back tomorrow."
+GUIDE_UNAVAILABLE = "The guide is unavailable right now. Please try again shortly."
 
 
 def get_llm_client() -> LlmClient | None:
@@ -79,6 +86,16 @@ class ReplyOut(BaseModel):
     disclaimer: dict[str, str]
 
 
+class AskTokenOut(BaseModel):
+    token: str
+    expires_at: datetime
+
+
+class QuickAskOut(BaseModel):
+    reply: str
+    remaining_today: int
+
+
 def _conv_out(c: ChatConversation) -> ConversationOut:
     return ConversationOut(id=c.id, profile_id=c.profile_id, title=c.title, topic=c.topic, topic_label=c.topic_label, created_at=c.created_at,
                            updated_at=c.updated_at)
@@ -95,13 +112,11 @@ def _own(db: Session, user: User, conv_id: uuid.UUID) -> ChatConversation:
     return c
 
 
-@router.post("/conversations", response_model=ConversationOut, status_code=201)
-def create_conversation(body: ConversationIn, user: User = Depends(require_consent),
-                        db: Session = Depends(get_db)) -> ConversationOut:
+def _new_conversation(body: ConversationIn, user: User, db: Session) -> ChatConversation:
     if body.profile_id is None:
-        if not user.profiles:
-            raise HTTPException(status_code=409, detail="Create a birth profile first (POST /v1/profiles).")
         profile = primary_profile(user)
+        if profile is None:
+            raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
     else:
         profile = db.get(BirthProfile, body.profile_id)
         if profile is None or profile.user_id != user.id:
@@ -124,6 +139,13 @@ def create_conversation(body: ConversationIn, user: User = Depends(require_conse
     c = ChatConversation(user_id=user.id, profile_id=profile.id, topic=body.topic, topic_label=label or None,
                          topic_note=note or None, title=label[:80] if (body.topic and label) else None)
     db.add(c)
+    return c
+
+
+@router.post("/conversations", response_model=ConversationOut, status_code=201)
+def create_conversation(body: ConversationIn, user: User = Depends(require_consent),
+                        db: Session = Depends(get_db)) -> ConversationOut:
+    c = _new_conversation(body, user, db)
     db.commit()
     return _conv_out(c)
 
@@ -141,23 +163,61 @@ def get_conversation(conv_id: uuid.UUID, user: User = Depends(require_consent),
     return ConversationDetail(**_conv_out(c).model_dump(), messages=[_msg_out(m) for m in c.messages])
 
 
-@router.post("/conversations/{conv_id}/messages", response_model=ReplyOut)
-def send_message(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(require_consent),
-                 db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)) -> ReplyOut:
-    s = get_settings()
-    conv = _own(db, user, conv_id)
+def _message_input(body: MessageIn, user: User) -> tuple[str, str]:
+    max_chars = get_settings().chat_max_message_chars
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=422, detail="Message is empty")
-    if len(text) > s.chat_max_message_chars:
-        raise HTTPException(status_code=422, detail=f"Message is longer than {s.chat_max_message_chars} characters")
+    if len(text) > max_chars:
+        raise HTTPException(status_code=422, detail=f"Message is longer than {max_chars} characters")
     lang = body.lang or ("hi" if user.language == "hi" else "en")
+    return text, lang
+
+
+@quick_ask_router.post("/me/ask-token", response_model=AskTokenOut,
+                       dependencies=[Depends(limit("me", "rate_limit_default_per_minute"))])
+def issue_ask_token(user: User = Depends(require_consent)) -> AskTokenOut:
+    token, exp = create_ask_token(user.id)
+    return AskTokenOut(token=token, expires_at=exp)
+
+
+@quick_ask_router.post("/quick-ask", response_model=QuickAskOut, dependencies=[chat_rate_limit])
+def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session = Depends(get_db),
+              client: LlmClient | None = Depends(get_llm_client)) -> QuickAskOut | JSONResponse:
+    require_consent(user)
+    text, lang = _message_input(body, user)
+    conv = db.scalar(select(ChatConversation).where(ChatConversation.user_id == user.id, ChatConversation.topic.is_(None))
+                     .order_by(ChatConversation.updated_at.desc()).limit(1))
+    if conv is None:
+        conv = _new_conversation(ConversationIn(), user, db)
+    elif conv.profile_id is None:
+        profile = primary_profile(user)
+        if profile is None:
+            raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
+        conv.profile_id = profile.id
     try:
         reply = chat.respond(db, user, conv, text, lang, client)
     except chat.DailyLimitReached:
-        raise HTTPException(status_code=429, detail="Daily message limit reached. Please come back tomorrow.")
+        retry = chat.retry_after_seconds(db, user, conv)
+        return JSONResponse(status_code=429, content={"detail": DAILY_LIMIT, "premium": is_premium(user),
+                                                      "retry_after_seconds": retry},
+                            headers={"Retry-After": str(retry)})
     except LlmError:
-        raise HTTPException(status_code=503, detail="The guide is unavailable right now. Please try again shortly.")
+        raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
+    return QuickAskOut(reply=reply.text, remaining_today=remaining_for(db, user, conv))
+
+
+@router.post("/conversations/{conv_id}/messages", response_model=ReplyOut)
+def send_message(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(require_consent),
+                 db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)) -> ReplyOut:
+    conv = _own(db, user, conv_id)
+    text, lang = _message_input(body, user)
+    try:
+        reply = chat.respond(db, user, conv, text, lang, client)
+    except chat.DailyLimitReached:
+        raise HTTPException(status_code=429, detail=DAILY_LIMIT)
+    except LlmError:
+        raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
     return ReplyOut(reply=_msg_out(reply), remaining_today=remaining_for(db, user, conv),
                     disclaimer=dict(DISCLAIMER))
 
@@ -173,21 +233,15 @@ def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depend
     ``delta`` {text} (more text), ``replace`` {text} (the finished answer was swapped by the tone check or is a fixed
     safety answer), ``done`` {reply, remaining_today, disclaimer}, or ``error`` {status} if it breaks off (nothing is
     stored then). Problems found before the first word use the same status codes as the plain endpoint."""
-    s = get_settings()
     conv = _own(db, user, conv_id)
-    text = body.text.strip()
-    if not text:
-        raise HTTPException(status_code=422, detail="Message is empty")
-    if len(text) > s.chat_max_message_chars:
-        raise HTTPException(status_code=422, detail=f"Message is longer than {s.chat_max_message_chars} characters")
-    lang = body.lang or ("hi" if user.language == "hi" else "en")
+    text, lang = _message_input(body, user)
     events = chat.respond_stream(db, user, conv, text, lang, client)
     try:
         first = next(events)  # fails here, before any output, when the cap is reached or the model is unavailable
     except chat.DailyLimitReached:
-        raise HTTPException(status_code=429, detail="Daily message limit reached. Please come back tomorrow.")
+        raise HTTPException(status_code=429, detail=DAILY_LIMIT)
     except LlmError:
-        raise HTTPException(status_code=503, detail="The guide is unavailable right now. Please try again shortly.")
+        raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
 
     def frames():
         pending = first

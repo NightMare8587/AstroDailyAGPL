@@ -106,7 +106,7 @@ def logout(body: LogoutIn, db: Session = Depends(get_db)) -> None:
         token.revoked_at = utcnow()
         user = db.get(User, token.user_id)
         if user is not None:
-            user.widget_tokens_revoked_before = utcnow()  # the home-screen widget must stop too
+            user.widget_tokens_revoked_before = utcnow()  # revoke both widget and notification ask tokens
         if body.push_token:  # a signed-out phone gets no messages; signing in again turns the token back on
             device = db.scalar(select(DeviceToken).where(DeviceToken.token == body.push_token,
                                                          DeviceToken.user_id == token.user_id))
