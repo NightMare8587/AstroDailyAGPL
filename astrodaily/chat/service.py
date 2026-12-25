@@ -4,6 +4,7 @@ import math
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from itertools import takewhile
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from sqlalchemy.orm import Session
 from ..billing.service import chat_limit, chat_topic_limit
 from ..config import get_settings
 from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, User
+from .dhruv import KIND as DHRUV
 from .context import build_context
 from .llm import LlmClient, LlmError, LlmResult, Turn
 from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
@@ -70,7 +72,8 @@ def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
     return [m for m in conv.messages if through is None or m.id > through]
 
 
-def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None) -> _Prep:
+def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
+             dhruv_client: bool) -> _Prep:
     """The checks and the prompt, before anything is asked of the model."""
     s = get_settings()
     crisis = is_crisis(text)
@@ -84,8 +87,13 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     profile = db.get(BirthProfile, conv.profile_id) if conv.profile_id else None
     if profile is None:
         raise LlmError("no profile")
-    history = [Turn(m.role, m.text) for m in _unsummarised(conv)[-s.chat_history_messages:]]
-    return _Prep(False, system_prompt(lang, build_context(user, profile), conv.summary, _topic(conv)), history + [Turn("user", text)])
+    messages = _unsummarised(conv)[-s.chat_history_messages:]
+    # Gemini starts with a user turn. Keep Dhruv's opening in the prompt so "tell me more" still has context.
+    opening = [m.text for m in takewhile(lambda m: m.role == "assistant", messages)]
+    history = [Turn(m.role, m.text) for m in messages[len(opening):]]
+    system = system_prompt(lang, build_context(user, profile), conv.summary, _topic(conv),
+                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening)
+    return _Prep(False, system, history + [Turn("user", text)])
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
@@ -135,11 +143,11 @@ def compact(db: Session, conv: ChatConversation, client: LlmClient | None) -> No
     db.commit()
 
 
-def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None
-            ) -> ChatMessage:
+def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
+            *, dhruv_client: bool = False) -> ChatMessage:
     """Store the user's message and the reply, and return the reply. Raises DailyLimitReached, or LlmError when
     the model is unavailable (in which case nothing is stored, so the person can simply try again)."""
-    prep = _prepare(db, user, conv, text, lang, client)
+    prep = _prepare(db, user, conv, text, lang, client, dhruv_client)
     if prep.crisis:
         msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None)
     else:
@@ -149,11 +157,12 @@ def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: st
     return msg
 
 
-def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None
+def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
+                   *, dhruv_client: bool = False
                    ) -> Iterator[tuple[str, object]]:
     """The same turn as ``respond``, as events: ("delta", text) while the model writes, ("replace", text) if the tone
     check swaps the finished answer for another, then ("done", the stored reply). Nothing is stored unless it finishes."""
-    prep = _prepare(db, user, conv, text, lang, client)
+    prep = _prepare(db, user, conv, text, lang, client, dhruv_client)
     if prep.crisis:
         msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None)
         yield "replace", msg.text

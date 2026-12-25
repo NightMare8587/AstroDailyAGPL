@@ -16,6 +16,8 @@ class Push:
     title: str
     body: str
     data: dict[str, str]
+    dhruv_body: str | None = None
+    data_only: bool = False
 
 
 class Sender(Protocol):
@@ -55,12 +57,15 @@ class FcmSender:
         return self._creds.token
 
     def send(self, token: str, push: Push) -> Outcome:
-        body = {"message": {
+        message = {
             "token": token,
-            "notification": {"title": push.title, "body": push.body},
             "data": push.data,
-            "android": {"priority": "high", "notification": {"channel_id": "daily"}},
-        }}
+            "android": {"priority": "high"},
+        }
+        if not push.data_only:
+            message["notification"] = {"title": push.title, "body": push.body}
+            message["android"]["notification"] = {"channel_id": "daily"}
+        body = {"message": message}
         try:
             r = self._session.post(
                 f"https://fcm.googleapis.com/v1/projects/{self.project_id}/messages:send",

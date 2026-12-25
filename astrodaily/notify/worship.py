@@ -4,19 +4,15 @@ Religious, so it is OFF until the person turns it on (``NotificationPrefs.worshi
 at 06:45 on the person's local time, and is not part of the "one extra a day" rule in ``extras``. The deity of each
 weekday is the common traditional one; it is information, not advice, and families and regions differ.
 """
-import logging
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..models import NotificationLog, NotificationPrefs, User, primary_profile, utcnow
-from .dispatch import RunResult, claim, user_location
-from .inbox import record as record_inbox
+from ..models import NotificationPrefs, User, primary_profile
+from .dispatch import DHRUV_START, RunResult, deliver_reminder, user_location
 from .sender import Push, Sender
-
-log = logging.getLogger("astrodaily.notify")
 
 KIND = "worship"
 SEND_AT = time(6, 45)
@@ -37,10 +33,12 @@ def worship_push(weekday: int, lang: str) -> Push:
     if lang == "hi":
         title = f"{day} {deity} का दिन है"
         body = "आज के लिए दो मिनट का मंत्र और जप। शुरू करने के लिए टैप करें।"
+        note = f"आज {day} है, परंपरा में {deity} का दिन। आपकी पूजा का समय याद दिलाने आया हूँ।"
     else:
         title = f"{day} is {deity}'s day"
         body = "A two-minute mantra and japa for today. Tap to begin."
-    return Push(title=title, body=body, data={"type": "worship", "click_action": "worship"})
+        note = f"It’s {day}, traditionally {deity}’s day. I’m here with the worship reminder you asked for."
+    return Push(title=title, body=body, data={"type": "worship", "click_action": "worship"}, dhruv_body=note)
 
 
 def run_worship_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
@@ -62,39 +60,10 @@ def run_worship_once(db: Session, sender: Sender, now: datetime | None = None, m
         local_now = now.astimezone(tz)
         day = local_now.date()
         due = datetime.combine(day, SEND_AT, tzinfo=tz)
-        if not timedelta(0) <= local_now - due <= timedelta(minutes=max_late_minutes):
-            out.skipped += 1
-            continue
-        if dry_run:
-            already = db.scalar(select(NotificationLog.id).where(
-                NotificationLog.user_id == user.id, NotificationLog.kind == KIND, NotificationLog.local_date == day))
-            out.sent += already is None
-            out.skipped += already is not None
-            continue
-        if not claim(db, user, day, KIND):
-            out.skipped += 1
-            continue
-        db.commit()  # the claim is durable before anything is sent
-        ok = False
-        try:
-            push = worship_push(day.weekday(), user.language if user.language in WEEKDAY else "en")
-            outcomes = []
-            for d in devices:
-                oc = sender.send(d.token, push)
-                outcomes.append(oc)
-                if oc == "dead_token":
-                    d.disabled_at = utcnow()
-                    out.devices_disabled += 1
-            ok = "ok" in outcomes
-            if ok:
-                record_inbox(db, user, push)
-        except Exception as exc:  # one bad user must not stop the run
-            out.errors.append(type(exc).__name__)
-            log.exception("worship notification failed")
-        row = db.scalar(select(NotificationLog).where(
-            NotificationLog.user_id == user.id, NotificationLog.kind == KIND, NotificationLog.local_date == day))
-        row.status = "sent" if ok else "failed"
-        db.commit()
-        out.sent += ok
-        out.failed += not ok
+        dhruv_due = datetime.combine(day, DHRUV_START, tzinfo=tz)
+        max_late = timedelta(minutes=max_late_minutes)
+        deliver_reminder(db, sender, out, user, profile, devices, KIND, local_now,
+                         lambda: worship_push(day.weekday(), user.language if user.language in WEEKDAY else "en"),
+                         legacy_due=timedelta(0) <= local_now - due <= max_late,
+                         dhruv_due=timedelta(0) <= local_now - dhruv_due <= max_late, dry_run=dry_run)
     return out

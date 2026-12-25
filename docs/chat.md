@@ -6,12 +6,18 @@ fact; the model only phrases and explains them.** No human astrologer.
 ## API (all under `/v1/chat`, login and consent required, owner only)
 - `POST /conversations` `{profile_id?}`: start a chat about one birth profile (default: your first; 409 if none).
 - `GET /conversations`, `GET /conversations/{id}`: list, and read with messages.
+- `POST /welcome` `{lang: "en"|"hi"}` returns `{conversation_id, message, chips, created}`, with three chart-based
+  suggestions. It returns 409 without a birth profile. The first request adds the templated welcome, even if a
+  reminder already opened the conversation. Later requests return the same welcome with `created: false`.
+  The conversation has `kind: "dhruv"` and sits outside the conversation cap.
 - `POST /conversations/{id}/messages` `{text, lang?}`: send a message, get the reply and `remaining_today`.
   `source` on a reply is `model`, `safety` (crisis answer) or `fallback` (reply replaced by the tone check).
 - `POST /conversations/{id}/messages/stream` `{text, lang?}`: the same turn, but the reply arrives as server-sent events
   while the model writes it: `delta` `{text}`, `replace` `{text}` (the finished answer was swapped by the tone check, or is
   the fixed safety answer), `done` `{reply, remaining_today, disclaimer}`, or `error` `{status}` if it breaks off (nothing is
   stored then). The cap, an unavailable model and bad input answer 429, 503 and 422 before any output, as above.
+- Either message endpoint accepts `dhruv: true` for Dhruv's voice in a screen-specific chat. Quick Ask uses the Dhruv
+  conversation when it exists.
 - `DELETE /conversations/{id}`. Someone else's conversation answers 404, same as a missing one.
 - Errors: 422 empty or over 1000 characters, 429 daily cap, 503 model unavailable or no key (nothing is stored, so
   the person simply retries).
@@ -19,8 +25,8 @@ fact; the model only phrases and explains them.** No human astrologer.
 ## How a turn works
 1. **Crisis check** (English and Hindi patterns). A match returns a fixed caring reply with Tele-MANAS 14416 and 112,
    never calls the model, and is allowed even when the daily cap is used up.
-2. **Daily cap**: 30 user messages per rolling 24 hours per account (`CHAT_DAILY_MESSAGE_LIMIT`). It is counted from `chat_usage` (who and when, no text), not from the chats, so
-   deleting a chat or a profile does not give the messages back.
+2. **Daily cap** of 3 free user messages or 30 with Premium per rolling 24 hours. The `chat_usage` log keeps usage
+   when a chat or profile is deleted. Dhruv's welcome and reminders use none of the allowance.
 3. **Context** from the engine (`chat/context.py`): derived facts and today's card, and, when the birth time is known,
    the birth chart: each planet's sign, house, dignity, retrograde and a simple strength guide, the yogas and doshas that
    are present, and the partnership facts the love reading uses (about 350 tokens). No personal details: no name, email,
@@ -40,7 +46,7 @@ fact; the model only phrases and explains them.** No human astrologer.
 8. Store both messages with model and token counts, so cost can be tracked.
 
 ## Settings (all environment variables)
-`GEMINI_API_KEY`, `GEMINI_MODEL`, `CHAT_DAILY_MESSAGE_LIMIT` (30), `CHAT_MAX_MESSAGE_CHARS` (1000),
+`GEMINI_API_KEY`, `GEMINI_MODEL`, `CHAT_FREE_DAILY_MESSAGE_LIMIT` (3), `CHAT_DAILY_MESSAGE_LIMIT` (30), `CHAT_MAX_MESSAGE_CHARS` (1000),
 `CHAT_HISTORY_MESSAGES` (12, also the point where older messages are summarised), `CHAT_COMPACT_KEEP_MESSAGES` (4), `CHAT_MAX_OUTPUT_TOKENS` (600), `CHAT_TIMEOUT_SECONDS` (30),
 `CHAT_MAX_CONVERSATIONS` (50), `RATE_LIMIT_CHAT_PER_MINUTE` (10).
 

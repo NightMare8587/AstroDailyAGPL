@@ -12,7 +12,7 @@ from ..billing.service import aware, is_premium
 from ..chat.service import USAGE_WINDOW
 from ..config import Settings, get_settings
 from ..models import ChatUsage, DeviceToken, NotificationLog, NotificationPrefs, User, primary_profile, utcnow
-from .dispatch import RunResult, claim
+from .dispatch import DHRUV_PREFIX, RunResult, claim
 from .inbox import record as record_inbox
 from .sender import Push, Sender
 
@@ -116,7 +116,8 @@ def _campaign(db: Session, user: User, local_now: datetime, settings: Settings,
                 NotificationLog.status.in_(("sending", "sent"))).limit(1)):
             return TRIAL
     if (day.weekday() == 6 and _due(local_now, day, time(18), max_late)
-            and not has_week_delivery(db, user, day, WEEK_PREVIEW)):
+            and not has_week_delivery(db, user, day, WEEK_PREVIEW)
+            and not has_week_delivery(db, user, day, DHRUV_PREFIX + WEEK_PREVIEW)):
         return WEEK
     if _quota_due(db, user, local_now, settings.chat_free_daily_message_limit, max_late):
         return QUOTA

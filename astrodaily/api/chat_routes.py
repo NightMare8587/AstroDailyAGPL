@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,7 +14,7 @@ from ..auth.deps import get_ask_user, get_current_user
 from ..auth.tokens import create_ask_token
 from ..billing.service import is_premium
 from ..chat.service import remaining_for
-from ..chat import service as chat
+from ..chat import dhruv, service as chat
 from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
 from ..db import get_db
@@ -55,6 +55,18 @@ class ConversationIn(BaseModel):
 class MessageIn(BaseModel):
     text: str
     lang: Lang | None = None  # default: your account language
+    dhruv: StrictBool = False  # opt in to Dhruv's voice for a screen-specific conversation
+
+
+class WelcomeIn(BaseModel):
+    lang: Lang
+
+
+class WelcomeOut(BaseModel):
+    conversation_id: uuid.UUID
+    message: str
+    chips: list[str]
+    created: bool
 
 
 class MessageOut(BaseModel):
@@ -70,6 +82,7 @@ class ConversationOut(BaseModel):
     id: uuid.UUID
     profile_id: uuid.UUID | None
     title: str | None
+    kind: str
     topic: str | None = None
     topic_label: str | None = None
     created_at: datetime
@@ -97,8 +110,8 @@ class QuickAskOut(BaseModel):
 
 
 def _conv_out(c: ChatConversation) -> ConversationOut:
-    return ConversationOut(id=c.id, profile_id=c.profile_id, title=c.title, topic=c.topic, topic_label=c.topic_label, created_at=c.created_at,
-                           updated_at=c.updated_at)
+    return ConversationOut(id=c.id, profile_id=c.profile_id, title=c.title, kind=c.kind, topic=c.topic,
+                           topic_label=c.topic_label, created_at=c.created_at, updated_at=c.updated_at)
 
 
 def _msg_out(m) -> MessageOut:
@@ -124,9 +137,10 @@ def _new_conversation(body: ConversationIn, user: User, db: Session) -> ChatConv
     if body.topic is not None and body.topic not in TOPICS:
         raise HTTPException(status_code=422, detail="Unknown topic")
     cap = get_settings().chat_max_conversations
-    count = db.scalar(select(func.count(ChatConversation.id)).where(ChatConversation.user_id == user.id)) or 0
+    capped = (ChatConversation.user_id == user.id, ChatConversation.kind != dhruv.KIND)
+    count = db.scalar(select(func.count(ChatConversation.id)).where(*capped)) or 0
     if count >= cap and body.topic is not None:  # screen chats are throwaway: make room by dropping the oldest of them
-        old = db.scalars(select(ChatConversation).where(ChatConversation.user_id == user.id, ChatConversation.topic.is_not(None))
+        old = db.scalars(select(ChatConversation).where(*capped, ChatConversation.topic.is_not(None))
                          .order_by(ChatConversation.updated_at).limit(count - cap + 1)).all()
         for o in old:
             db.delete(o)
@@ -142,6 +156,18 @@ def _new_conversation(body: ConversationIn, user: User, db: Session) -> ChatConv
     return c
 
 
+@router.post("/welcome", response_model=WelcomeOut)
+def welcome(body: WelcomeIn, user: User = Depends(require_consent), db: Session = Depends(get_db)) -> WelcomeOut:
+    if not dhruv.lock_account(db, user.id):
+        raise HTTPException(status_code=404, detail="Account not found")
+    profile = primary_profile(user)
+    if profile is None:
+        raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
+    conv, message, chips, created = dhruv.welcome(db, user.id, profile, body.lang)
+    db.commit()
+    return WelcomeOut(conversation_id=conv.id, message=message.text, chips=chips, created=created)
+
+
 @router.post("/conversations", response_model=ConversationOut, status_code=201)
 def create_conversation(body: ConversationIn, user: User = Depends(require_consent),
                         db: Session = Depends(get_db)) -> ConversationOut:
@@ -153,7 +179,9 @@ def create_conversation(body: ConversationIn, user: User = Depends(require_conse
 @router.get("/conversations", response_model=list[ConversationOut])
 def list_conversations(topics: bool = False, user: User = Depends(require_consent)) -> list[ConversationOut]:
     """The ongoing chats; chats opened from a screen are left out unless ?topics=true (older apps take the first one as theirs)."""
-    return [_conv_out(c) for c in user.conversations if topics or c.topic is None]
+    visible = [c for c in user.conversations if topics or c.topic is None]
+    # Older apps take the first ongoing chat without checking its kind.
+    return [_conv_out(c) for c in sorted(visible, key=lambda c: c.kind == dhruv.KIND)]
 
 
 @router.get("/conversations/{conv_id}", response_model=ConversationDetail)
@@ -186,8 +214,11 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
               client: LlmClient | None = Depends(get_llm_client)) -> QuickAskOut | JSONResponse:
     require_consent(user)
     text, lang = _message_input(body, user)
-    conv = db.scalar(select(ChatConversation).where(ChatConversation.user_id == user.id, ChatConversation.topic.is_(None))
-                     .order_by(ChatConversation.updated_at.desc()).limit(1))
+    conv = dhruv.conversation(db, user.id)
+    if conv is None:
+        conv = db.scalar(select(ChatConversation).where(
+            ChatConversation.user_id == user.id, ChatConversation.topic.is_(None))
+            .order_by(ChatConversation.updated_at.desc()).limit(1))
     if conv is None:
         conv = _new_conversation(ConversationIn(), user, db)
     elif conv.profile_id is None:
@@ -196,7 +227,7 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
             raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
         conv.profile_id = profile.id
     try:
-        reply = chat.respond(db, user, conv, text, lang, client)
+        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
     except chat.DailyLimitReached:
         retry = chat.retry_after_seconds(db, user, conv)
         return JSONResponse(status_code=429, content={"detail": DAILY_LIMIT, "premium": is_premium(user),
@@ -213,7 +244,7 @@ def send_message(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(requi
     conv = _own(db, user, conv_id)
     text, lang = _message_input(body, user)
     try:
-        reply = chat.respond(db, user, conv, text, lang, client)
+        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
     except chat.DailyLimitReached:
         raise HTTPException(status_code=429, detail=DAILY_LIMIT)
     except LlmError:
@@ -235,7 +266,7 @@ def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depend
     stored then). Problems found before the first word use the same status codes as the plain endpoint."""
     conv = _own(db, user, conv_id)
     text, lang = _message_input(body, user)
-    events = chat.respond_stream(db, user, conv, text, lang, client)
+    events = chat.respond_stream(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
     try:
         first = next(events)  # fails here, before any output, when the cap is reached or the model is unavailable
     except chat.DailyLimitReached:

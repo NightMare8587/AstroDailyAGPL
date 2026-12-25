@@ -6,7 +6,8 @@ they opt in (it is on by default once the phone allows notifications, and can be
 ## API (all under `/v1/me`, login required; writing needs consent)
 - `GET /notifications`: daily on/off, time, language, devices (no tokens), `ready_to_send`.
 - `PUT /notifications` `{daily_enabled?, daily_time?, transit_enabled?}`: opt in or out, choose the time (local, `HH:MM`). The two switches are independent; both are **on by default** (07:30). A message still needs the phone's own permission: a user without a registered device gets nothing. The settings row is created with these defaults when the first device registers (or on the first `PUT`). Accounts that already had a row keep what they chose.
-- `POST /devices` `{token, platform: android|ios|web}`: register the FCM token. Same token again refreshes it;
+- `POST /devices` `{token, platform: android|ios|web, dhruv?: boolean}`: register the FCM token. The flag defaults to
+  false on each registration. Same token again refreshes it;
   a token that was on another account moves here (a token belongs to the phone). Max 10 per account.
 - `DELETE /devices/{id}`: remove one. Someone else's device returns 404.
 - `GET /export` now lists notification settings and devices, never the tokens.
@@ -22,6 +23,17 @@ and records `sent` or `failed`. Failed sends retry on the next runs, 3 attempts 
 is dead is disabled. Four concurrent runs against Postgres sent exactly one message.
 
 `--dry-run` works out who would be messaged and writes and sends nothing.
+
+## Dhruv reminders
+
+Registered Dhruv devices receive scheduled reminders as high-priority data-only pushes. The data includes
+`dhruv: "1"`, `title: "Dhruv"`, `body`, `click_action: "dhruv"`, `conversation_id` and the original reminder type.
+One assistant message is saved to the conversation before each new send, and retries reuse that message.
+
+The scheduler allows up to two Dhruv-started reminders per user per local day from 07:00 up to 21:00.
+A requested worship reminder goes out from 07:00 and is exempt from the cap. Dhruv's bedtime nudge starts at
+20:30. Other devices use the original timetable and delivery format. Premium offers and custom messages use
+the app's copy and delivery format.
 
 ## The morning message: "see how <planet> affects you today"
 With a birth time, the daily message names the area of the day with the highest score and the planet behind it
@@ -71,7 +83,7 @@ switch is in the Me tab and on the worship screen). Its own message: not part of
 deity is the common traditional one (Mon Shiva, Tue Hanuman, Wed Ganesha, Thu Vishnu, Fri Lakshmi, Sat Shani, Sun Surya).
 
 ## The bell (inbox)
-Every message a phone took is also kept in `inbox_messages` (title, body, click_action; the latest 50 and nothing older
+App notifications are also kept in `inbox_messages` (title, body, click_action; the latest 50 and nothing older
 than 30 days per person) so the bell in the app can show one that was missed. `GET /v1/me/inbox` lists them with the
 unread count; `POST /v1/me/inbox/read` marks all read. Deleted with the account.
 
@@ -87,4 +99,4 @@ data payload is only `type`, `date`, `score`. The log keeps no message text.
 3. The Flutter app registers its token after login and consent (`POST /v1/me/devices`).
 
 ## Not built yet
-Quiet hours, a switch for each extra kind, and delivery metrics.
+Quiet hours for legacy reminders, a switch for each extra kind, and delivery metrics.

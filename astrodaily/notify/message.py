@@ -28,8 +28,10 @@ def daily_push(card: dict[str, Any], lang: str, with_window: bool = True) -> Pus
     body = " ".join(parts) or TITLE[lang]
     if len(body) > MAX_BODY:
         body = body[: MAX_BODY - 1].rstrip() + "…"
+    note = "मैंने आपकी कुंडली में आज की झलक देखी है।" if lang == "hi" else "I took a look at your chart for today."
     return Push(title=TITLE[lang], body=body,
-                data={"type": "daily", "date": card["date"].isoformat(), "score": str(card["score"])})
+                data={"type": "daily", "date": card["date"].isoformat(), "score": str(card["score"])},
+                dhruv_body=f"{note} {body}" if parts else note)
 
 
 # The planet that stands for each area of the day (the same pairing as the Today planet cards).
@@ -57,6 +59,8 @@ def planet_push(card: dict[str, Any], lang: str) -> Push | None:
     planet = zodiac.PLANET_NAMES[planet_key][i]
     area = scored[key]["name"][lang].lower() if lang == "en" else scored[key]["name"][lang]
     body = _PLANET_BODY[lang].format(area=area, n=scored[key]["score"], planet=planet, hint=plain.PLANET_HINT[planet_key][i])
+    note = (f"आज आपकी कुंडली में {area} पर मेरा ध्यान गया। चलिए देखें, इसमें {planet} की क्या भूमिका है।"
+            if lang == "hi" else f"Your chart drew my attention to {area} today. I can show you how {planet} fits in.")
     return Push(title=_PLANET_TITLE[lang].format(planet=planet), body=body,
                 data={"type": "daily", "date": card["date"].isoformat(), "score": str(card["score"]),
-                      "click_action": f"planet:{key}"})
+                      "click_action": f"planet:{key}"}, dhruv_body=note)

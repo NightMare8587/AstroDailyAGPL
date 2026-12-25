@@ -7,7 +7,7 @@
 | Today's and tomorrow's score, area bars, suggestions | The whole written horoscope paragraph and the other four planet cards |
 | The opening (two sentences) of the written horoscope; one planet card (Venus, relationships) in full | |
 | Calendar: past days, today and tomorrow | Calendar days after tomorrow |
-| Chat: 5 messages in a rolling 24 hours | Chat: 30 messages |
+| Chat: 3 messages in a rolling 24 hours | Chat: 30 messages |
 | | Muhurta: the best days and times for a task (`402 premium_required` for a free account) |
 
 Prices are settings too: `PLAN_MONTHLY_PRICE_INR` (49), `PLAN_YEARLY_PRICE_INR` (399) and `PLAN_TRIAL_DAYS` (7; the app

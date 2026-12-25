@@ -61,7 +61,7 @@ class Settings(BaseSettings):
     plan_yearly_price_inr: int = Field(399, ge=1)
     plan_trial_days: int = Field(7, ge=0)
     # What a person without a subscription gets.
-    chat_free_daily_message_limit: int = 5    # user messages per rolling 24 hours; paying users get chat_daily_message_limit
+    chat_free_daily_message_limit: int = 3    # user messages per rolling 24 hours; paying users get chat_daily_message_limit
     chat_free_topic_message_limit: int = 3    # extra messages per 24 hours for chats opened from a screen ("Ask about this"); they do not use the main allowance
     chat_topic_message_limit: int = 10       # the same for paying users
     free_calendar_days_ahead: int = 1         # days after today a free account can open (1 = today and tomorrow)

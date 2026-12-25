@@ -3,7 +3,6 @@
 The events are the same for everyone; only the house (counted from the person's Moon sign) is personal. A user who
 turned the alerts on is told on the morning of the event's local day, once per event.
 """
-import logging
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -14,12 +13,9 @@ from sqlalchemy.orm import Session
 from ..calc import zodiac
 from ..calc.transits import STATION_PLANETS, house_from, next_ingress, next_station, sign_at
 from ..content import plain
-from ..models import NotificationLog, NotificationPrefs, User, primary_profile, utcnow
-from .dispatch import RunResult, claim, user_location
-from .inbox import record as record_inbox
+from ..models import NotificationPrefs, User, primary_profile
+from .dispatch import RunResult, deliver_reminder, user_location
 from .sender import Push, Sender
-
-log = logging.getLogger("astrodaily.notify")
 
 SEND_AT = time(9, 0)  # local time of the morning message
 INGRESS_PLANETS = ("Mars", "Mercury", "Jupiter", "Venus", "Saturn", "Rahu")  # Ketu always moves with Rahu
@@ -102,8 +98,12 @@ def transit_push(event: Event, moon_sign: int, lang: str) -> Push:
         ketu = zodiac.SIGNS[(event.sign + 5) % 12][i]
         extra = f" Ketu moves to {ketu}." if lang == "en" else f" केतु {ketu} में जाता है।"
     body = f"{BODY[event.kind][i].format(area=area)}{extra} {TAP[lang]}"
-    return Push(title=TITLE[event.kind][i].format(planet=planet, sign=sign), body=body,
-                data={"type": "transit", "planet": event.planet, "event": event.kind, "click_action": "sky"})
+    title = TITLE[event.kind][i].format(planet=planet, sign=sign)
+    note = (f"{title}। आपकी कुंडली में इसका रिश्ता {area} से है। मैं इसे आपके साथ समझ सकता हूँ।"
+            if i else f"{title}. I can walk you through how this connects with {area} in your chart.")
+    return Push(title=title, body=body,
+                data={"type": "transit", "planet": event.planet, "event": event.kind, "click_action": "sky"},
+                dhruv_body=note)
 
 
 def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
@@ -112,8 +112,12 @@ def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
     planet, sign, area = _words(event, moon_sign, lang)
     body = (f"It touches the part of your life about {area}. {TAP[lang]}" if lang == "en"
             else f"यह आपके जीवन के उस हिस्से को छूता है जो {area} से जुड़ा है। {TAP[lang]}")
-    return Push(title=HEADS_UP_TITLE[event.kind][i].format(planet=planet, sign=sign), body=body,
-                data={"type": "transit_soon", "planet": event.planet, "event": event.kind, "click_action": "sky"})
+    title = HEADS_UP_TITLE[event.kind][i].format(planet=planet, sign=sign)
+    note = (f"{title}। मैं बता सकता हूँ कि आपकी कुंडली में इसका रिश्ता {area} से कैसे जुड़ता है।"
+            if i else f"{title}. I can show you where this touches the part of your chart about {area}.")
+    return Push(title=title, body=body,
+                data={"type": "transit_soon", "planet": event.planet, "event": event.kind, "click_action": "sky"},
+                dhruv_body=note)
 
 
 def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
@@ -149,38 +153,6 @@ def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, m
                 due = datetime.combine(day, SEND_AT, tzinfo=tz)
                 if not timedelta(0) <= local_now - due <= timedelta(minutes=max_late_minutes):
                     continue
-                if dry_run:
-                    already = db.scalar(select(NotificationLog.id).where(
-                        NotificationLog.user_id == user.id, NotificationLog.kind == kind,
-                        NotificationLog.local_date == day))
-                    out.sent += already is None
-                    out.skipped += already is not None
-                    continue
-                if not claim(db, user, day, kind):
-                    out.skipped += 1
-                    continue
-                db.commit()  # the claim is durable before anything is sent
-                ok = False
-                try:
-                    push = build(event, moon_sign, user.language)
-                    outcomes = []
-                    for d in devices:
-                        oc = sender.send(d.token, push)
-                        outcomes.append(oc)
-                        if oc == "dead_token":
-                            d.disabled_at = utcnow()
-                            out.devices_disabled += 1
-                    ok = "ok" in outcomes
-                    if ok:
-                        record_inbox(db, user, push)
-                except Exception as exc:  # one bad user must not stop the run
-                    out.errors.append(type(exc).__name__)
-                    log.exception("transit notification failed")
-                row = db.scalar(select(NotificationLog).where(
-                    NotificationLog.user_id == user.id, NotificationLog.kind == kind,
-                    NotificationLog.local_date == day))
-                row.status = "sent" if ok else "failed"
-                db.commit()
-                out.sent += ok
-                out.failed += not ok
+                deliver_reminder(db, sender, out, user, profile, devices, kind, local_now,
+                                 lambda: build(event, moon_sign, user.language), dry_run=dry_run, scheduled_day=day)
     return out

@@ -4,7 +4,7 @@ from datetime import datetime, time
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,7 @@ router = APIRouter(prefix="/v1/me", tags=["notifications"],
 class DeviceIn(BaseModel):
     token: str = Field(min_length=20, max_length=4096, description="The FCM registration token")
     platform: Literal["android", "ios", "web"]
+    dhruv: StrictBool = False
 
 
 class DeviceOut(BaseModel):
@@ -137,6 +138,7 @@ def register_device(body: DeviceIn, user: User = Depends(require_consent),
         existing.platform = body.platform
         existing.disabled_at = None
         existing.last_seen_at = utcnow()
+    existing.dhruv = body.dhruv
     _ensure_prefs(user)  # a phone that can receive messages has settings, on by default, that the person can change
     db.commit()
     return _device_out(existing)

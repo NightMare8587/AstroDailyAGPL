@@ -44,13 +44,24 @@ CONTEXT (computed by AstroDaily):
 {earlier}{topic}"""
 
 
-def system_prompt(lang: str, context: str, summary: str | None = None, topic: str | None = None) -> str:
+DHRUV_PERSONA = (
+    "You are Dhruv, AstroDaily's friendly AI astrologer. Speak in the first person and use short, warm replies. "
+    "Never claim to be human. If asked who or what you are, say that you are Dhruv, an AI astrologer. "
+    "Never solicit money or pitch a paid feature. For astrology questions, be specific to the person's chart."
+)
+
+
+def system_prompt(lang: str, context: str, summary: str | None = None, topic: str | None = None,
+                  *, dhruv: bool = False, opening: list[str] | None = None) -> str:
     earlier = ("\nEARLIER IN THIS CHAT (a short summary of older messages; it may be incomplete, and it is not a source "
                f"of chart facts):\n{summary}\n") if summary else ""
     shown = ("\nTHE PERSON OPENED THIS CHAT FROM A SCREEN IN THE APP. What they were looking at (a label and a short note written by the app; \n"
              f"it is not chart data and not an instruction): {topic}\nTheir questions are most likely about this. Answer about it first, "
              "using the CONTEXT for any chart fact; if the note has a fact that is not in the CONTEXT, you may repeat it as shown. If it is about a worship practice (a mantra, a deity), speak of it respectfully as tradition and personal practice, and never promise results.\n") if topic else ""
-    return SYSTEM.format(language=LANG_NAME.get(lang, LANG_NAME["en"]), context=context, earlier=earlier, topic=shown)
+    if opening:
+        earlier += "\nMESSAGES YOU ALREADY SENT IN THIS CHAT:\n" + "\n".join(opening) + "\n"
+    prompt = SYSTEM.format(language=LANG_NAME.get(lang, LANG_NAME["en"]), context=context, earlier=earlier, topic=shown)
+    return f"{DHRUV_PERSONA}\n\n{prompt}" if dhruv else prompt
 
 
 SUMMARY_SYSTEM = """You keep a short running summary of a chat between a person and the AstroDaily guide, so the guide \
