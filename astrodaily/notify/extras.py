@@ -196,7 +196,7 @@ def ask_the_guide(c: Ctx) -> Plan | None:
             return Plan("x:askguide", time(18, 0), Push(
                 _t("Wondering what {p}'s change means for you?", "सोच रहे हैं कि {p} के बदलाव का आपके लिए क्या मतलब है?",
                    c, p=planet),
-                _t("Ask the guide in plain words. Tap to ask.", "गाइड से आसान शब्दों में पूछिए। पूछने के लिए टैप करें।", c),
+                _t("Ask Dhruv in plain words. Tap to ask.", "ध्रुव से आसान शब्दों में पूछिए। पूछने के लिए टैप करें।", c),
                 {"type": "ask_guide", "planet": e.planet, "click_action": "ask"},
                 dhruv_body=_t("I can help you explore what today’s change for {p} may mean in your chart.",
                               "आज {p} के बदलाव का आपकी कुंडली में क्या मतलब हो सकता है, मैं समझा सकता हूँ।", c, p=planet)))

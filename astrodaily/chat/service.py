@@ -1,6 +1,7 @@
 """One chat turn: safety check, build the prompt from the engine's facts, ask the model, check the reply, store."""
 import logging
 import math
+import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -13,13 +14,18 @@ from ..billing.service import chat_limit, chat_topic_limit
 from ..config import get_settings
 from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, User
 from .dhruv import KIND as DHRUV
-from .context import build_context
+from .context import build_context, has_usable_match
 from .llm import LlmClient, LlmError, LlmResult, Turn
 from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
 from .safety import CRISIS_REPLY, FALLBACK_REPLY, breaks_tone_rules, is_crisis
 
 log = logging.getLogger("astrodaily.chat")
 USAGE_WINDOW = timedelta(hours=24)
+PHOTO_MARKER = "[photo]"
+_COMPATIBILITY = re.compile(
+    r"(compatib|\bmatch(?:ing)?\b|kundli\s*milan|gun[a]?\s*milan|ashtakoot|soulmate|life\s*partner|"
+    r"\bmarry\b|\bmarriage\b|\brishta\b|मिलान|मैच|कुंडली\s*मेल|गुण\s*मेल|जीवनसाथी|शादी|विवाह|रिश्ता)",
+    re.IGNORECASE)
 
 
 class DailyLimitReached(Exception):
@@ -68,16 +74,31 @@ class _Prep:
     topic: bool
     system: str = ""
     turns: list[Turn] | None = None
+    action: dict[str, str] | None = None
 
 
-def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
-    through = conv.summarized_through
-    return [m for m in conv.messages if through is None or m.id > through]
+def stored_text(text: str, has_image: bool) -> str:
+    """What the chat history keeps: the typed text and, for a photo, only a '[photo]' marker (never the image)."""
+    if not has_image:
+        return text
+    return f"{PHOTO_MARKER} {text}" if text else PHOTO_MARKER
+
+
+def wants_compatibility(text: str) -> bool:
+    return bool(_COMPATIBILITY.search(text))
+
+
+def mentions_saved_person(user: User, profile: BirthProfile, said: list[str]) -> bool:
+    words = " ".join(said).casefold()
+    return any(len(label) > 2 and re.search(rf"(?<!\w){re.escape(label)}(?!\w)", words)
+               for p in user.profiles if p.id != profile.id
+               if (label := " ".join((p.label or "").split()).casefold()))
 
 
 def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-             dhruv_client: bool, screen: str | None) -> _Prep:
-    """The checks and the prompt, before anything is asked of the model."""
+             dhruv_client: bool, screen: str | None, *, image: bytes | None = None,
+             image_mime: str | None = None) -> _Prep:
+    """The checks and the prompt, before anything is asked of the model. [text] is already the stored text."""
     s = get_settings()
     crisis = is_crisis(text)
     topic = screen is not None or bool(conv.topic)
@@ -95,9 +116,20 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     # Gemini starts with a user turn. Keep Dhruv's opening in the prompt so "tell me more" still has context.
     opening = [m.text for m in takewhile(lambda m: m.role == "assistant", messages)]
     history = [Turn(m.role, m.text) for m in messages[len(opening):]]
-    system = system_prompt(lang, build_context(user, profile), conv.summary, screen if screen is not None else _topic(conv),
-                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening)
-    return _Prep(False, topic, system, history + [Turn("user", text)])
+    # Saved people's details leave the server only when the chat is about them.
+    said = [text, screen or "", *(t.text for t in history)]
+    include_matches = any(wants_compatibility(t) for t in said) or mentions_saved_person(user, profile, said)
+    system = system_prompt(lang, build_context(user, profile, include_matches=include_matches), conv.summary, screen if screen is not None else _topic(conv),
+                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None)
+    action = None
+    if wants_compatibility(text) and not has_usable_match(user, profile):
+        action = {"type": "open_match"}
+    return _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action)
+
+
+def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
+    through = conv.summarized_through
+    return [m for m in conv.messages if through is None or m.id > through]
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
@@ -148,29 +180,36 @@ def compact(db: Session, conv: ChatConversation, client: LlmClient | None) -> No
 
 
 def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-            *, dhruv_client: bool = False, screen: str | None = None) -> ChatMessage:
-    """Store the user's message and the reply, and return the reply. Raises DailyLimitReached, or LlmError when
-    the model is unavailable (in which case nothing is stored, so the person can simply try again)."""
-    prep = _prepare(db, user, conv, text, lang, client, dhruv_client, screen)
+            *, dhruv_client: bool = False, screen: str | None = None, image: bytes | None = None,
+            image_mime: str | None = None) -> tuple[ChatMessage, dict[str, str] | None]:
+    """Store the user's message and the reply, and return (reply, optional app action). Raises DailyLimitReached, or
+    LlmError when the model is unavailable (in which case nothing is stored, so the person can simply try again)."""
+    shown = stored_text(text, image is not None)
+    prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime)
     if prep.crisis:
-        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
+        msg = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
+        action = None
     else:
         reply, source, result = _checked(client, prep, client.generate(prep.system, prep.turns), lang)
-        msg = _store(db, conv, text, lang, reply, source, result, topic=prep.topic)
+        msg = _store(db, conv, shown, lang, reply, source, result, topic=prep.topic)
+        action = prep.action
     compact(db, conv, client)
-    return msg
+    return msg, action
 
 
 def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-                   *, dhruv_client: bool = False, screen: str | None = None
+                   *, dhruv_client: bool = False, screen: str | None = None, image: bytes | None = None,
+                   image_mime: str | None = None
                    ) -> Iterator[tuple[str, object]]:
     """The same turn as ``respond``, as events: ("delta", text) while the model writes, ("replace", text) if the tone
-    check swaps the finished answer for another, then ("done", the stored reply). Nothing is stored unless it finishes."""
-    prep = _prepare(db, user, conv, text, lang, client, dhruv_client, screen)
+    check swaps the finished answer for another, then ("done", (stored reply, action)). Nothing is stored unless it
+    finishes."""
+    shown = stored_text(text, image is not None)
+    prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime)
     if prep.crisis:
-        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
+        msg = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
         yield "replace", msg.text
-        yield "done", msg
+        yield "done", (msg, None)
         compact(db, conv, client)
         return
     result = None
@@ -183,8 +222,8 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
     reply, source, result = _checked(client, prep, result, lang)
     if reply != streamed:
         yield "replace", reply
-    msg = _store(db, conv, text, lang, reply, source, result, topic=prep.topic)
-    yield "done", msg
+    msg = _store(db, conv, shown, lang, reply, source, result, topic=prep.topic)
+    yield "done", (msg, prep.action)
     compact(db, conv, client)
 
 

@@ -1,3 +1,4 @@
+import base64
 import json
 import uuid
 from datetime import date
@@ -197,7 +198,8 @@ def test_context_has_derived_facts_and_no_personal_details(ready):
         ctx = build_context(user, p, date(2025, 11, 5))
     assert "out of 5 (1 = go easy, 5 = very supportive)" in ctx
     for needle in ("Moon sign (rashi)", "birth star (nakshatra)", "ascendant (lagna)", "Vimshottari dasha",
-                   "day score", "Suits today", "Panchang:", "2025-11-05", "Delhi"):
+                   "day score", "Suits today", "Panchang:", "2025-11-05", "Delhi", "HOUSES (whole-sign",
+                   "house 1 ", "house 7 ", "house 10 ", "lord "):
         assert needle in ctx, needle
     # the birth chart itself: planets with their place, yogas and the partnership facts
     for needle in ("CHART (derived", "Sun in ", "Moon in ", "Venus in ", "(house ", "Mangal dosha (being manglik)", "Other yogas and doshas present:", "Checked and not present:",
@@ -228,7 +230,7 @@ def test_context_states_the_mangal_dosha_check_and_the_2nd_house_difference(read
 
 def test_context_without_a_birth_time_has_no_chart_facts(api):
     h = login(api, "notime")
-    r = api.post("/v1/profiles", headers=h, json={"label": "X", "birth_date": "1990-05-15", "place_id": 1273294, "moon_sign": 9})
+    r = api.post("/v1/profiles", headers=h, json={"label": "X", "birth_date": "1990-05-15", "place_id": 1273294, "moon_sign": 10})
     assert r.status_code == 201, r.text
     with api.session_factory() as db:
         user = db.scalar(select(User).where(User.email.like("%notime%")))
@@ -236,17 +238,205 @@ def test_context_without_a_birth_time_has_no_chart_facts(api):
     assert "CHART (derived" not in ctx and "PARTNERSHIP:" not in ctx and "birth time unknown" in ctx
 
 
+def test_context_includes_saved_people_matches_when_both_birth_times_are_known(ready):
+    api, h = ready
+    profile(api, h, label="Riya")
+    with api.session_factory() as db:
+        user = db.scalar(select(User))
+        p = next(x for x in user.profiles if x.label == "SecretLabel")
+        ctx = build_context(user, p, date(2025, 11, 5))
+    assert "SAVED PEOPLE / COMPATIBILITY" in ctx
+    assert 'Saved person "Riya"' in ctx and "Ashtakoota match with you" in ctx and "of 36" in ctx
+    assert "Moon in " in ctx and "birth star " in ctx
+    # the daily horoscope does not need other people's matches
+    assert "SAVED PEOPLE / COMPATIBILITY" not in build_context(user, p, date(2025, 11, 5), include_matches=False)
+
+
+def test_context_says_when_a_saved_person_has_no_birth_time(api):
+    h = login(api, "matching")
+    profile(api, h, label="Me")
+    r = api.post("/v1/profiles", headers=h, json={"label": "Riya", "birth_date": "1992-11-03",
+                                                  "place_id": 1273294, "moon_sign": 10})
+    assert r.status_code == 201, r.text
+    with api.session_factory() as db:
+        user = db.scalar(select(User).where(User.email.like("%matching%")))
+        p = next(x for x in user.profiles if x.label == "Me")
+        ctx = build_context(user, p, date(2025, 11, 5))
+    assert 'Saved person "Riya"' in ctx and "compatibility cannot be calculated because their birth time is missing" in ctx
+
+
+def test_no_saved_person_context_tells_dhruv_what_is_needed(ready):
+    api, h = ready
+    with api.session_factory() as db:
+        user = db.scalar(select(User))
+        ctx = build_context(user, user.profiles[0], date(2025, 11, 5))
+    assert "no other saved person yet" in ctx and "Compatibility screen" in ctx
+
+
+def test_compatibility_question_without_a_saved_partner_carries_the_open_match_action(ready):
+    api, h = ready
+    use_llm(FakeLlm("A compatibility check needs a saved person with their birth time."))
+    cid = convo(api, h)
+    r = say(api, h, cid, "Am I compatible with my partner?")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["action"] == {"type": "open_match"}
+    assert body["remaining_today"] == 29  # still counts as one reply of the daily allowance
+    # the same action arrives in the streaming done event for the updated app
+    done = sse(stream(api, h, cid, "कुंडली मिलान करनी है"))[-1][1]
+    assert done["action"] == {"type": "open_match"}
+
+
+def test_compatibility_question_with_a_saved_partner_uses_the_match_and_has_no_action(ready):
+    api, h = ready
+    profile(api, h, label="Riya")
+    llm = use_llm(FakeLlm("As per your chart's estimate, the match is read from the Moon and birth star."))
+    cid = convo(api, h)
+    r = say(api, h, cid, "What is my compatibility with Riya?")
+    assert r.status_code == 200 and "action" not in r.json()  # response_model_exclude_none omits it
+    system = llm.calls[0][0]
+    assert 'Saved person "Riya"' in system and "Ashtakoota match with you" in system
+    assert "action" not in sse(stream(api, h, cid, "And her nature?"))[-1][1]
+    assert not any("no other saved person yet" in s for s, _ in llm.calls)
+
+
+# ---------------------------------------------------------------- photos
+
+JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+
+
+def photo(raw: bytes, mime="image/jpeg"):
+    return {"data": base64.b64encode(raw).decode("ascii"), "mime_type": mime}
+
+
+def test_chat_photo_is_sent_inline_but_only_a_marker_and_text_are_stored(ready, caplog):
+    api, h = ready
+    llm = use_llm(FakeLlm("From the chart in the photo, your lagna looks steady."))
+    cid = convo(api, h)
+    r = say(api, h, cid, "Read my kundli", image=photo(JPEG, "image/png"))  # declared type is ignored; content wins
+    assert r.status_code == 200, r.text
+    assert r.json()["reply"]["text"].startswith("From the chart") and r.json()["remaining_today"] == 29
+    system, turns = llm.calls[0]
+    assert "PHOTO ATTACHED" in system
+    assert turns[-1].text == "[photo] Read my kundli" and turns[-1].image == JPEG and turns[-1].image_mime == "image/jpeg"
+    detail = api.get(f"/v1/chat/conversations/{cid}", headers=h).json()
+    assert [m["text"] for m in detail["messages"]] == ["[photo] Read my kundli", "From the chart in the photo, your lagna looks steady."]
+    # the image bytes and their base64 never enter the stored chat or the logs
+    with api.session_factory() as db:
+        stored = " ".join(m.text for m in db.scalars(select(ChatMessage)).all())
+    assert "[photo]" in stored and "Read my kundli" in stored
+    assert base64.b64encode(JPEG).decode() not in stored
+    assert base64.b64encode(JPEG).decode() not in caplog.text
+    assert len(llm.calls) == 1  # one photo message is one daily message
+
+
+def test_photo_alone_is_allowed_and_counts_as_one_message(ready):
+    api, h = ready
+    llm = use_llm(FakeLlm("This looks like a palm; the lines are read as tendencies only."))
+    cid = convo(api, h)
+    r = say(api, h, cid, "", image=photo(JPEG))
+    assert r.status_code == 200 and r.json()["remaining_today"] == 29
+    assert llm.calls[0][1][-1].text == "[photo]" and llm.calls[0][1][-1].image == JPEG
+    detail = api.get(f"/v1/chat/conversations/{cid}", headers=h).json()
+    assert [m["text"] for m in detail["messages"]][0] == "[photo]"
+    assert say(api, h, cid, "And now a follow-up without a photo?").status_code == 200
+    _, turns = llm.calls[-1]
+    assert turns[-1].text == "And now a follow-up without a photo?" and turns[-1].image is None
+    assert "[photo]" in turns[0].text  # older photo is only a marker in history
+
+
+def test_photo_works_on_the_stream_endpoint_and_png_is_accepted(ready):
+    api, h = ready
+    llm = use_llm(FakeLlm("The place in the photo is read as a calm direction."))
+    cid = convo(api, h)
+    events = sse(stream(api, h, cid, "Where is this?", image=photo(PNG)))
+    assert events[-1][0] == "done" and events[-1][1]["remaining_today"] == 29
+    assert llm.calls[-1][1][-1].image == PNG and llm.calls[-1][1][-1].image_mime == "image/png"
+    detail = api.get(f"/v1/chat/conversations/{cid}", headers=h).json()
+    assert detail["messages"][0]["text"] == "[photo] Where is this?"
+
+
+@pytest.mark.parametrize("image,detail", [
+    ({"data": "not base64!!"}, "Image data is not valid"),
+    ({"data": ""}, "Image is empty"),
+    ({"data": base64.b64encode(b"hello world").decode()}, "Only JPEG or PNG images are allowed"),
+    ({"data": base64.b64encode(b"GIF89a" + b"0" * 20).decode(), "mime_type": "image/png"}, "Only JPEG or PNG images are allowed"),
+])
+def test_bad_photo_is_refused_by_content_before_any_model_call(ready, monkeypatch, image, detail):
+    api, h = ready
+    llm = use_llm(FakeLlm())
+    cid = convo(api, h)
+    r = say(api, h, cid, "Read this", image=image)
+    assert r.status_code == 422 and detail in r.text and not llm.calls
+    assert api.get(f"/v1/chat/conversations/{cid}", headers=h).json()["messages"] == []
+
+
+def test_oversized_photo_is_refused_and_counts_nothing(ready, monkeypatch):
+    api, h = ready
+    monkeypatch.setenv("CHAT_MAX_IMAGE_BYTES", "10")
+    get_settings.cache_clear()
+    llm = use_llm(FakeLlm())
+    cid = convo(api, h)
+    r = say(api, h, cid, "Read this", image=photo(JPEG))
+    assert r.status_code == 422 and "Image is too large" in r.text and not llm.calls
+    assert api.get(f"/v1/chat/conversations/{cid}", headers=h).json()["messages"] == []
+
+
+def test_gemini_request_carries_photo_as_inline_data():
+    c, s = gemini(FakeResp(200, ok_body("Read.")))
+    c.generate("SYSTEM", [Turn("user", "[photo] What is this?", image=JPEG, image_mime="image/jpeg")])
+    _, body, _ = s.posts[0]
+    parts = body["contents"][-1]["parts"]
+    assert parts[0] == {"text": "[photo] What is this?"}
+    assert parts[1] == {"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(JPEG).decode("ascii")}}
+    # a plain text turn has only the text part
+    body2 = c._body("SYSTEM", [Turn("user", "hello")])
+    assert body2["contents"][-1]["parts"] == [{"text": "hello"}]
+
+
 def test_the_prompt_asks_for_named_texts_not_a_standard_rule():
     from astrodaily.chat.prompt import system_prompt
     assert '"standard"' in system_prompt("en", "CTX") and "name the text" in system_prompt("en", "CTX")
 
 
-def test_the_prompt_only_sends_people_to_a_professional_when_the_question_is_about_one():
+def test_the_prompt_answers_money_and_house_from_the_chart_and_keeps_the_safety_limits():
     from astrodaily.chat.prompt import system_prompt
     text = " ".join(system_prompt("en", "CTX").split())
-    assert "Only when the person's question is itself about a health, legal, or money decision" in text
-    assert "otherwise do not mention professionals or advice at all" in text
-    assert "and stop there: do not add astrological guidance about that decision" in text
+    assert "money, house or property, career, relationships, study, or travel" in text
+    assert "Never say \"I cannot tell\", never refuse, and never stop at \"ask a professional\"" in text
+    assert "As per your chart's estimate..." in text and "आपकी कुंडली के अनुमान के अनुसार..." in text
+    assert "Do not predict illness, accidents, loss, death, divorce, or any fixed fate" in text
+    assert "do not name a specific investment, stock or bet" in text
+    assert "Give no medical or legal advice" in text
+    assert "For money, house/property, career, relationship, study and travel questions do NOT stop there" in text
+    assert "Otherwise do not mention professionals or advice at all" in text
+
+
+def test_dhruv_prompt_has_an_accurate_app_guide_but_other_prompts_do_not():
+    from astrodaily.chat.prompt import system_prompt
+    text = " ".join(system_prompt("en", "CTX", dhruv=True).split())
+    for phrase in ("APP GUIDE", "Today card", "Best times", "Calendar", "Muhurat", "Chart", "Planets", "Dasha",
+                   "Love page", "Compatibility/Match", "Saved people", "Sky ahead", "3D solar system", "Sounds",
+                   "Worship", "Reminders", "Premium", "never pitch or sell Premium"):
+        assert phrase in text, phrase
+    assert "APP GUIDE" not in system_prompt("en", "CTX", dhruv=False)
+
+
+def test_image_rules_are_added_only_when_a_photo_is_attached():
+    from astrodaily.chat.prompt import system_prompt
+    plain = system_prompt("en", "CTX", dhruv=True)
+    with_photo = system_prompt("en", "CTX", dhruv=True, has_image=True)
+    assert "PHOTO ATTACHED" not in plain
+    for phrase in ("PHOTO ATTACHED", "astrology point of view", "Do not identify people", "judge anyone's looks",
+                   "diagnose or comment on health", "trust the computed chart", "Never invent chart facts from the photo"):
+        assert phrase in with_photo, phrase
+
+
+def test_daily_and_planet_card_prompts_require_hindi_score_order():
+    from astrodaily.chat.prompt import daily_system_prompt, planet_cards_system_prompt
+    for text in (daily_system_prompt("hi", "CTX"), planet_cards_system_prompt("hi", "CTX")):
+        assert "5 में से 4" in text and "never \"4 out of 5\" or \"out of 5\" in Hindi" in text
 
 
 def test_the_prompt_keeps_the_astrology_tone_for_astrology_questions_only():
@@ -700,3 +890,14 @@ def test_a_full_account_drops_the_oldest_screen_chat_to_make_room(ready, monkeyp
     assert ids == {main, second} and first not in ids
     full = api.post("/v1/chat/conversations", headers=h, json={})
     assert full.status_code == 409  # a plain chat is never dropped to make room
+
+
+def test_saved_people_are_only_recognised_when_named():
+    from types import SimpleNamespace as NS
+
+    from astrodaily.chat.service import mentions_saved_person
+
+    me, asha = NS(id=1, label="Me"), NS(id=2, label="Asha")
+    user = NS(profiles=[me, asha])
+    assert mentions_saved_person(user, me, ["How is it with asha?"])
+    assert not mentions_saved_person(user, me, ["Tell me about my money", "आशा"])

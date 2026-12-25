@@ -55,6 +55,15 @@ def test_windows_invariants_across_dates_and_latitudes():
             assert w.start >= p["sunrise"] and w.end <= p["sunset"]
 
 
+def test_windows_carry_hindi_labels_and_reasons():
+    p = compute_panchang(date(2025, 11, 5), 28.6139, 77.2090, "Asia/Kolkata")
+    windows = best_windows(p, limit=3) + avoid_windows(p)
+    assert windows and all(w.label_hi and w.reason_hi for w in windows)
+    assert all(any("\u0900" <= ch <= "\u097f" for ch in w.reason_hi) for w in windows)
+    rahu = next(w for w in windows if w.label == "Rahu Kaal")
+    assert rahu.label_hi == "राहु काल"
+
+
 def test_unusually_short_day_returns_no_sub_45min_windows():
     # Reykjavik on Dec 21 has ~4h08m of daylight -> each 1/8th slot is ~31 min (< 45 min).
     p = compute_panchang(date(2025, 12, 21), 64.1466, -21.9426, "Atlantic/Reykjavik")

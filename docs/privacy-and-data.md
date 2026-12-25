@@ -13,7 +13,7 @@ and not legal advice; a lawyer should review it and the policy text before real 
 | Language, consent version and time, home place | `users` | App behaviour, proof of consent |
 | Refresh tokens (SHA-256 hash only) | `refresh_tokens` | Sessions |
 | Horoscope feedback: card (Moon sign or profile), date, thumbs up or down, optional "felt accurate" | `horoscope_feedback` | Tuning the rules and content. Removed with the account, and with the profile when it was a profile's card. |
-| Chat messages (what you typed and the guide answered), per conversation, with the model used and token counts | `chat_conversations`, `chat_messages` | The AI chat's history, so a conversation can continue. Removed with the account, with the profile it was about, or when you delete the conversation. Included in the export. |
+| Chat messages (what you typed and the guide answered), per conversation, with the model used and token counts | `chat_conversations`, `chat_messages` | The AI chat's history, so a conversation can continue. A chat photo is **not stored**: the history keeps only a `[photo]` marker and the typed text. Removed with the account, with the profile it was about, or when you delete the conversation. Included in the export (without any image). |
 | When you sent each message to the guide (time only, no text) | `chat_usage` | Keeps the daily message limit honest when a chat is deleted. Removed with the account. Not in the export (it holds no content, only timestamps). |
 | Your subscriptions: plan, when it ends, whether it renews, the store's purchase token | `subscriptions` | Decides what you can open. Removed with the account. Included in the export, except the purchase token (it is a credential for the store). No card or payment details are ever held here: the store keeps those. |
 | Written daily horoscope (the paragraph shown on the Today tab), per profile, day and language, with the model used and token counts | `daily_horoscopes` | Built once by the model the first time a day is opened, then kept so it does not change that day. Removed with the account, with the profile, or when birth details change. Included in the export. Status `draft` until reviewed. |
@@ -63,10 +63,14 @@ Daily cards are computed on request and not stored (only the written paragraph i
 
 The written daily horoscope uses the same provider and the same derived facts (no name, birth date, birth time or coordinates), with no typed text. See `docs/daily-horoscope.md`. The love reading does the same with chart facts only; see `docs/love-reading.md`.
 
-- **What leaves our server:** the person's typed message, the last 12 messages of that conversation, and a short
-  context of *derived* facts: Moon sign, birth star, ascendant, running dasha, today's day score and suggestions,
-  good and avoid times, panchang, and the city used for today's times. **Not sent:** name, email, birth date,
-  birth time, coordinates, or the profile label.
+- **What leaves our server:** the person's typed message, the last 12 messages of that conversation, when the chat is about compatibility or names a saved person, saved
+  people's compatibility matches (derived Moon signs, birth stars and 36-point scores), and a short context of *derived*
+  facts: Moon sign, birth star, ascendant, running dasha, today's day score and suggestions, good and avoid times,
+  panchang, houses and their lords, and the city used for today's times. If the person attaches one photo to a chat
+  message, that JPEG/PNG image (downscaled, with metadata stripped by the app) is sent to Gemini as inline data with that
+  message to answer it. The image is **not stored** by us and is never logged; chat history keeps only a `[photo]`
+  marker and the text. **Not sent:** name, email, birth date, birth time, coordinates, or the profile label (other than
+  a user-chosen saved-person label used to name a compatibility match).
 - **Who processes it:** Google, through the Gemini API with our key. Use a **paid-tier** API key: Google's terms
   for free-tier keys allow using content to improve its products, paid-tier terms do not. Confirm the current
   terms before launch, and describe this processor in the privacy policy.

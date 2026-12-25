@@ -67,6 +67,18 @@ def test_five_cards_one_per_area_each_with_its_planet_sign_house_score_and_lines
         assert c["meaning"]["in_sign"]["en"] and c["meaning"]["in_house"]["en"] and c["status"] == "draft"
 
 
+def test_hindi_planet_cards_use_hindi_names_and_keep_english_keys(ready):
+    api, h, _ = ready
+    hi = {a: {"headline": f"शीर्षक {a}", "message": f"संदेश {a}"} for a in planet_cards.AREAS}
+    use_llm(FakeLlm(reply(hi)))
+    j = get(api, h, lang="hi").json()
+    assert j["lang"] == "hi"
+    for c in j["cards"]:
+        assert c["area_name"]["hi"] and c["planet_name"]["hi"] and c["sign"]["hi"]
+        assert c["meaning"]["in_sign"]["hi"] and c["headline"].startswith("शीर्षक")
+        assert c["area"] in planet_cards.AREAS and c["planet"] in ("Saturn", "Jupiter", "Venus", "Mars", "Mercury")
+
+
 def test_the_planet_and_house_match_the_birth_chart(ready):
     api, h, p = ready
     use_llm(FakeLlm(reply()))

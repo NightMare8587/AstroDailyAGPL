@@ -309,6 +309,19 @@ def test_uses_user_language_and_library_wording(db):
     assert s.calls[0][1].title.startswith("देखिए, आज ")  # "see how <planet> affects you today", in Hindi
 
 
+def test_daily_message_in_hindi_uses_engine_hindi_without_any_content(db):
+    u = mk(db, language="hi", profile=False)
+    db.add(BirthProfile(user_id=u.id, label="Me", birth_date=date(1990, 5, 15), moon_sign=4,
+                        latitude=28.65, longitude=77.23, timezone="Asia/Kolkata", place_name="Delhi"))
+    db.commit()
+    s = FakeSender()
+    assert run(db, s, at(7, 35)).sent == 1
+    push = s.calls[0][1]
+    assert push.title == "आपका आज का दिन"
+    assert any("\u0900" <= ch <= "\u097f" for ch in push.body)
+    assert "The Moon" not in push.body and "The Sun" not in push.body
+
+
 # ---------------------------------------------------------------- API
 
 def login(client, sub="alice", consent=True):

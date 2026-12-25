@@ -43,12 +43,14 @@ def signal_card(signal: Signal) -> dict[str, Any]:
         "kind": signal.kind,
         "scope": signal.scope,
         "reason": signal.reason,
+        "reason_hi": signal.reason_hi,
         "params": json_safe(signal.params),
     }
 
 
 def window_card(window: Window) -> dict[str, Any]:
-    return {"label": window.label, "start": window.start, "end": window.end, "reason": window.reason}
+    return {"label": window.label, "start": window.start, "end": window.end, "reason": window.reason,
+            "label_hi": window.label_hi, "reason_hi": window.reason_hi}
 
 
 def panchang_brief(panchang: dict[str, Any]) -> dict[str, Any]:

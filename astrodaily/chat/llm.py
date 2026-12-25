@@ -1,4 +1,5 @@
 """Talking to the language model. ``GeminiClient`` uses the Gemini REST API; tests use a fake with the same shape."""
+import base64
 import json
 import logging
 from collections.abc import Iterator
@@ -18,6 +19,9 @@ class LlmError(Exception):
 class Turn:
     role: str  # "user" or "assistant"
     text: str
+    # Optional image bytes for the current user turn (never stored or logged). Only sent inline to Gemini.
+    image: bytes | None = None
+    image_mime: str | None = None
 
 
 @dataclass(frozen=True)
@@ -42,9 +46,16 @@ class GeminiClient:
         self._session = session
 
     def _body(self, system: str, turns: list[Turn]) -> dict:
+        def parts(t: Turn) -> list[dict]:
+            out = [{"text": t.text}]
+            if t.image is not None:
+                out.append({"inlineData": {"mimeType": t.image_mime or "application/octet-stream",
+                                           "data": base64.b64encode(t.image).decode("ascii")}})
+            return out
+
         return {
             "systemInstruction": {"parts": [{"text": system}]},
-            "contents": [{"role": "user" if t.role == "user" else "model", "parts": [{"text": t.text}]}
+            "contents": [{"role": "user" if t.role == "user" else "model", "parts": parts(t)}
                          for t in turns],
             "generationConfig": {"maxOutputTokens": self.max_output_tokens, "temperature": 0.6},
         }

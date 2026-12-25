@@ -27,8 +27,8 @@ QUOTA_START, QUOTA_END = time(9), time(21)
 BODIES = {
     ABANDON: ("Explore what’s included with AstroDaily Premium.",
               "देखें कि AstroDaily प्रीमियम में क्या मिलता है।"),
-    QUOTA: ("With Premium, you can ask the guide more questions each day.",
-            "प्रीमियम के साथ आप हर दिन गाइड से ज़्यादा सवाल पूछ सकते हैं।"),
+    QUOTA: ("With Premium, you can ask Dhruv more questions each day.",
+            "प्रीमियम के साथ आप हर दिन ध्रुव से ज़्यादा सवाल पूछ सकते हैं।"),
     TRIAL: ("See if a free trial of AstroDaily Premium is available to you.",
             "देखें कि क्या आप AstroDaily प्रीमियम मुफ़्त में आज़मा सकते हैं।"),
     WEEK: ("One day this week stands out for you. See which.",

@@ -1,12 +1,12 @@
 """Rule evaluation: turns DayContext and optional NatalContext into Signal instances."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Literal
 
 from astrodaily.calc import zodiac
 from astrodaily.calc.transits import GrahaTransit, house_from, next_ingress, sade_sati_state
 from astrodaily.content import plain
-from . import rules, weights
+from . import hindi, rules, weights
 
 SignalKind = Literal["favourable", "unfavourable", "theme", "coming_up", "info"]
 SignalScope = Literal["daily", "standing"]
@@ -20,6 +20,7 @@ class Signal:
     reason: str
     kind: SignalKind
     scope: SignalScope = "daily"
+    reason_hi: str = ""
 
 
 @dataclass(frozen=True)
@@ -374,4 +375,4 @@ def evaluate_signals(day: DayContext, natal: NatalContext | None) -> list[Signal
         signals.extend(_dasha_signals(natal))
     signals.extend(_panchang_signals(day))
     signals.extend(_coming_up_signals(day, natal))
-    return signals
+    return [replace(s, reason_hi=hindi.signal_reason_hi(s.id, s.params)) for s in signals]

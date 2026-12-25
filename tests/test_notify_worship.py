@@ -1,12 +1,12 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
 
-from astrodaily.models import InboxMessage, NotificationLog
+from astrodaily.models import BirthProfile, InboxMessage, NotificationLog, User
 from astrodaily.notify import worship
 
-from test_notifications import FakeSender, db, mk  # noqa: F401
+from test_notifications import TOKEN_A, FakeSender, db, login, mk  # noqa: F401
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -63,6 +63,22 @@ def test_hindi(db):
     db.commit()
     s = FakeSender()
     run(db, s, at(11, 4, 6, 50))
+    assert s.calls[0][1].title == "मंगलवार हनुमान जी का दिन है"
+
+
+def test_language_changed_in_me_switches_existing_device_pushes(client, db):
+    h = login(client)
+    assert client.post("/v1/me/devices", headers=h, json={"token": TOKEN_A, "platform": "android"}).status_code == 201
+    user = db.scalar(select(User))
+    db.add(BirthProfile(user_id=user.id, label="Me", birth_date=date(1990, 5, 15), birth_time=time(10, 0),
+                        latitude=28.65, longitude=77.23, timezone="Asia/Kolkata", place_name="Delhi"))
+    db.commit()
+    assert client.put("/v1/me/notifications", headers=h, json={"worship_enabled": True}).status_code == 200
+    assert client.patch("/v1/me", headers=h, json={"language": "hi"}).status_code == 200
+    db.expire_all()
+    s = FakeSender()
+    assert run(db, s, at(11, 4, 6, 50)).sent == 1
+    assert s.calls[0][0] == TOKEN_A
     assert s.calls[0][1].title == "मंगलवार हनुमान जी का दिन है"
 
 

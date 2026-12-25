@@ -283,7 +283,7 @@ def widget_for(user: User, db: Session, date: date_type | None, lang: Lang) -> t
         caution=(card.donts[0].text or card.donts[0].reason) if card.donts else None,
         best_window=card.windows.best[0] if card.windows.best else None,
         # The avoid list is in time order; the widget shows Rahu Kaal, the one people know.
-        avoid_window=next((w for w in card.windows.avoid if w.label == "Rahu Kaal"),
+        avoid_window=next((w for w in card.windows.avoid if w.label in ("Rahu Kaal", "राहु काल")),
                           card.windows.avoid[0] if card.windows.avoid else None),
         timezone=card.location.timezone, text_language=card.text_language,
     )

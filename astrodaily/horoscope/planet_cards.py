@@ -55,7 +55,7 @@ def _context(user: User, profile: BirthProfile, day: date, chart: dict, core: di
     names = {a["key"]: a["name"]["en"] for a in core["areas"]}
     lines = [f"- {names[a]}: {_placed(planets[k])}; today's {names[a]} score {scores[a]} out of 5"
              for a, k in AREA_PLANETS]
-    return build_context(user, profile, day) + "\nPLANET CARDS (one per area, in the order of the output):\n" + "\n".join(lines)
+    return build_context(user, profile, day, include_matches=False) + "\nPLANET CARDS (one per area, in the order of the output):\n" + "\n".join(lines)
 
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)

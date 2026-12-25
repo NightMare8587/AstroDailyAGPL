@@ -112,7 +112,15 @@ def test_rashi_uses_the_signed_in_users_home_city_and_ignores_bad_tokens(api):
 
 def test_language_is_accepted_and_reported_honestly(api):
     hi = api.get("/v1/horoscope/rashi/5", params={"date": DAY, "lang": "hi"}).json()
-    assert hi["requested_language"] == "hi" and hi["text_language"] == "en" and hi["translated"] is False
+    assert hi["requested_language"] == "hi" and hi["text_language"] == "hi" and hi["translated"] is True
+    lines = hi["dos"] + hi["donts"]
+    assert all(s["text_lang"] == "hi" and any("\u0900" <= ch <= "\u097f" for ch in s["text"]) for s in lines)
+    assert lines[0]["reason"]  # the engine's English reason is still present for old clients
+    windows = hi["windows"]["best"] + hi["windows"]["avoid"]
+    assert all(w["reason"] and any("\u0900" <= ch <= "\u097f" for ch in w["reason"]) for w in windows)
+    assert any(w["label"] == "राहु काल" for w in hi["windows"]["avoid"])
+    assert set(hi["windows"]["avoid"][0]) == {"label", "start", "end", "reason"}
+    assert set(hi["dos"][0]) == {"id", "kind", "scope", "reason", "params", "text", "text_lang"}
     assert api.get("/v1/horoscope/rashi/5", params={"date": DAY, "lang": "fr"}).status_code == 422
 
 

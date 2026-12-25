@@ -55,7 +55,13 @@ def test_it_is_the_same_paragraph_the_app_shows(ready):
 def test_hindi(ready):
     api, h = ready
     use_llm(FakeLlm("हिंदी पाठ।"))
-    assert wcard(api, wtoken(api, h), lang="hi").json()["paragraph"] == "हिंदी पाठ।"
+    body = wcard(api, wtoken(api, h), lang="hi").json()
+    assert body["paragraph"] == "हिंदी पाठ।"
+    assert body["text_language"] == "hi"
+    assert any("\u0900" <= ch <= "\u097f" for ch in body["headline"])
+    assert body["best_window"]["label"] and any("\u0900" <= ch <= "\u097f" for ch in body["best_window"]["reason"])
+    assert body["avoid_window"]["label"] == "राहु काल"
+    assert any("\u0900" <= ch <= "\u097f" for ch in body["avoid_window"]["reason"])
 
 
 def test_without_the_model_the_card_still_comes_without_a_paragraph(ready):

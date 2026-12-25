@@ -1,4 +1,6 @@
 """AI chat with the guide. Personal data: consent required, owner only, deleted with the account."""
+import base64
+import binascii
 import json
 import uuid
 from datetime import datetime
@@ -32,7 +34,7 @@ quick_ask_router = APIRouter(prefix="/v1", tags=["chat"])
 
 NO_BIRTH_PROFILE = "Create a birth profile first (POST /v1/profiles)."
 DAILY_LIMIT = "Daily message limit reached. Please come back tomorrow."
-GUIDE_UNAVAILABLE = "The guide is unavailable right now. Please try again shortly."
+GUIDE_UNAVAILABLE = "Dhruv is unavailable right now. Please try again shortly."
 
 
 def get_llm_client() -> LlmClient | None:
@@ -68,10 +70,16 @@ class ConversationIn(ScreenIn):
     profile_id: uuid.UUID | None = None  # default: your first profile
 
 
+class ImageIn(BaseModel):
+    data: str  # base64 JPEG or PNG; the real content (magic bytes) is checked, never the declared type
+    mime_type: str | None = None
+
+
 class MessageIn(BaseModel):
-    text: str
+    text: str = ""
     lang: Lang | None = None  # default: your account language
     dhruv: StrictBool = False  # opt in to Dhruv's voice for a screen-specific conversation
+    image: ImageIn | None = None  # one optional photo per message; never stored
 
 
 class ConversationMessageIn(MessageIn):
@@ -129,11 +137,16 @@ class ConversationDetail(ConversationOut):
     messages: list[MessageOut]
 
 
+class ActionOut(BaseModel):
+    type: str  # e.g. "open_match"; older app versions safely ignore the optional field
+
+
 class ReplyOut(BaseModel):
     reply: MessageOut
     remaining_today: int
     disclaimer: dict[str, str]
     retry_after_seconds: int | None = None
+    action: ActionOut | None = None
 
 
 class AskTokenOut(BaseModel):
@@ -155,11 +168,12 @@ def _msg_out(m) -> MessageOut:
     return MessageOut(id=m.id, role=m.role, text=m.text, lang=m.lang, source=m.source, created_at=m.created_at)
 
 
-def _reply_out(db: Session, user: User, conv: ChatConversation, reply: ChatMessage, screen: str | None) -> ReplyOut:
+def _reply_out(db: Session, user: User, conv: ChatConversation, reply: ChatMessage, screen: str | None,
+               action: dict[str, str] | None = None) -> ReplyOut:
     remaining = remaining_for(db, user, conv, screen=screen)
     retry = chat.retry_after_seconds(db, user, conv, screen=screen) if remaining == 0 else None
     return ReplyOut(reply=_msg_out(reply), remaining_today=remaining, disclaimer=dict(DISCLAIMER),
-                    retry_after_seconds=retry)
+                    retry_after_seconds=retry, action=ActionOut(**action) if action else None)
 
 
 def _daily_limit_response(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> JSONResponse:
@@ -240,15 +254,37 @@ def get_conversation(conv_id: uuid.UUID, user: User = Depends(require_consent),
     return ConversationDetail(**_conv_out(c).model_dump(), messages=[_msg_out(m) for m in c.messages])
 
 
-def _message_input(body: MessageIn, user: User) -> tuple[str, str]:
+def _image_input(image: ImageIn | None) -> tuple[bytes | None, str | None]:
+    """Check one attached photo by its actual content. Returns (bytes, mime) or (None, None). Never logs the bytes."""
+    if image is None:
+        return None, None
+    try:
+        raw = base64.b64decode(image.data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="Image data is not valid")
+    if not raw:
+        raise HTTPException(status_code=422, detail="Image is empty")
+    if len(raw) > get_settings().chat_max_image_bytes:
+        raise HTTPException(status_code=422, detail="Image is too large")
+    if raw.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif raw.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    else:
+        raise HTTPException(status_code=422, detail="Only JPEG or PNG images are allowed")
+    return raw, mime
+
+
+def _message_input(body: MessageIn, user: User) -> tuple[str, str, bytes | None, str | None]:
     max_chars = get_settings().chat_max_message_chars
     text = body.text.strip()
-    if not text:
+    image, mime = _image_input(body.image)
+    if not text and image is None:
         raise HTTPException(status_code=422, detail="Message is empty")
     if len(text) > max_chars:
         raise HTTPException(status_code=422, detail=f"Message is longer than {max_chars} characters")
     lang = body.lang or ("hi" if user.language == "hi" else "en")
-    return text, lang
+    return text, lang, image, mime
 
 
 @quick_ask_router.post("/me/ask-token", response_model=AskTokenOut,
@@ -262,7 +298,7 @@ def issue_ask_token(user: User = Depends(require_consent)) -> AskTokenOut:
 def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session = Depends(get_db),
               client: LlmClient | None = Depends(get_llm_client)) -> QuickAskOut | JSONResponse:
     require_consent(user)
-    text, lang = _message_input(body, user)
+    text, lang, image, image_mime = _message_input(body, user)
     conv = dhruv.conversation(db, user.id)
     if conv is None:
         conv = db.scalar(select(ChatConversation).where(
@@ -276,7 +312,8 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
             raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
         conv.profile_id = profile.id
     try:
-        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
+        reply, _ = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv,
+                                image=image, image_mime=image_mime)
     except chat.DailyLimitReached:
         return _daily_limit_response(db, user, conv)
     except LlmError:
@@ -288,15 +325,16 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
 def send_message(conv_id: uuid.UUID, body: ConversationMessageIn, user: User = Depends(require_consent),
                  db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)) -> ReplyOut | JSONResponse:
     conv = _own(db, user, conv_id)
-    text, lang = _message_input(body, user)
+    text, lang, image, image_mime = _message_input(body, user)
     screen = body.screen_context(conv)
     try:
-        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen)
+        reply, action = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen,
+                                     image=image, image_mime=image_mime)
     except chat.DailyLimitReached:
         return _daily_limit_response(db, user, conv, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
-    return _reply_out(db, user, conv, reply, screen)
+    return _reply_out(db, user, conv, reply, screen, action)
 
 
 def _sse(event: str, data: dict) -> str:
@@ -311,9 +349,10 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
     safety answer), ``done`` {reply, remaining_today, disclaimer}, or ``error`` {status} if it breaks off (nothing is
     stored then). Problems found before the first word use the same status codes as the plain endpoint."""
     conv = _own(db, user, conv_id)
-    text, lang = _message_input(body, user)
+    text, lang, image, image_mime = _message_input(body, user)
     screen = body.screen_context(conv)
-    events = chat.respond_stream(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen)
+    events = chat.respond_stream(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen,
+                                 image=image, image_mime=image_mime)
     try:
         first = next(events)  # fails here, before any output, when the cap is reached or the model is unavailable
     except chat.DailyLimitReached:
@@ -326,7 +365,8 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
         while True:
             kind, value = pending
             if kind == "done":
-                yield _sse("done", _reply_out(db, user, conv, value, screen).model_dump(mode="json", exclude_none=True))
+                reply, action = value
+                yield _sse("done", _reply_out(db, user, conv, reply, screen, action).model_dump(mode="json", exclude_none=True))
             else:
                 yield _sse(kind, {"text": value})
             try:

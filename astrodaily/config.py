@@ -71,6 +71,7 @@ class Settings(BaseSettings):
     # AI chat. Cost and safety limits, all adjustable without a release.
     chat_daily_message_limit: int = 30        # user messages per rolling 24 hours, per account
     chat_max_message_chars: int = 1000
+    chat_max_image_bytes: int = 4_000_000  # one JPEG/PNG photo per chat message, checked by content (not base64 size)
     chat_history_messages: int = 12           # most recent messages sent to the model as history
     chat_compact_keep_messages: int = 4       # when history reaches the limit, older messages are summarised and this many stay
     chat_max_output_tokens: int = 600

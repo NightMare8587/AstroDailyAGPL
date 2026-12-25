@@ -59,7 +59,7 @@ def get_or_build(db: Session, user: User, profile: BirthProfile, day: date, lang
             raise FreeLimitReached
     if client is None:
         raise LlmError("not configured")
-    system = daily_system_prompt(lang, build_context(user, profile, day))
+    system = daily_system_prompt(lang, build_context(user, profile, day, include_matches=False))
     turns = [Turn("user", DAILY_REQUEST)]
     result = client.generate(system, turns)
     if breaks_tone_rules(result.text):

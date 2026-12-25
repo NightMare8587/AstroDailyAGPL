@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from . import hindi
+
 MIN_WINDOW_DURATION = timedelta(minutes=45)
 
 # Lower rank number = higher priority.
@@ -36,6 +38,8 @@ class Window:
     start: datetime
     end: datetime
     reason: str
+    label_hi: str = ""
+    reason_hi: str = ""
 
 
 def _subtract_intervals(
@@ -101,6 +105,8 @@ def best_windows(panchang: dict[str, Any], limit: int = 2) -> list[Window]:
                     start=seg_start,
                     end=seg_end,
                     reason=_BEST_REASONS[slot.en],
+                    label_hi=hindi.window_label_hi(slot.en),
+                    reason_hi=hindi.window_reason_hi(slot.en),
                 )
                 sort_key = (BEST_RANK[slot.en], seg_start, seg_end, slot.en)
                 ranked.append((sort_key, win))
@@ -114,7 +120,8 @@ def avoid_windows(panchang: dict[str, Any]) -> list[Window]:
     sunset = panchang["sunset"]
     rahu = panchang["rahu_kaal"]
     windows: list[Window] = [
-        Window(label="Rahu Kaal", start=rahu.start, end=min(rahu.end, sunset), reason=_AVOID_REASONS["Rahu Kaal"])
+        Window(label="Rahu Kaal", start=rahu.start, end=min(rahu.end, sunset), reason=_AVOID_REASONS["Rahu Kaal"],
+               label_hi=hindi.window_label_hi("Rahu Kaal"), reason_hi=hindi.window_reason_hi("Rahu Kaal"))
     ]
     for slot in _daytime_choghadiya(panchang):
         if slot.en in AVOID_CHOGHADIYA:
@@ -123,6 +130,8 @@ def avoid_windows(panchang: dict[str, Any]) -> list[Window]:
                 start=slot.start,
                 end=min(slot.end, sunset),
                 reason=_AVOID_REASONS[slot.en],
+                label_hi=hindi.window_label_hi(slot.en),
+                reason_hi=hindi.window_reason_hi(slot.en),
             ))
     windows.sort(key=lambda w: (w.start, w.end, w.label))
     return windows

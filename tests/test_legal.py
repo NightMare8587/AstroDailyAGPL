@@ -17,10 +17,12 @@ def test_privacy_says_what_the_code_really_does(client):
     assert "Gemini" in t and "do <b>not</b> send your name, email, birth date" in t
     assert "Tele-MANAS" in t
     assert "delete a birth profile, a chat, or your whole account" in t
-    assert "you can ask the guide from a notification, and the question and reply are saved in your chat" in t
+    assert "you can ask Dhruv from a notification, and the question and reply are saved in your chat" in t
+    assert "Chat photos:" in t and "We do not save the photo itself" in t
+    assert "the photo is sent to Gemini with that message to answer it" in t
 
 
-def test_terms_say_it_is_not_advice_and_the_guide_is_an_ai(client):
+def test_terms_say_it_is_not_advice_and_dhruv_is_an_ai(client):
     t = client.get("/legal/terms").text
     assert "is medical, legal, financial or mental-health advice" in t
     assert "an AI, not a person or an astrologer" in t

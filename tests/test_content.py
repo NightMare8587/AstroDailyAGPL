@@ -174,18 +174,62 @@ def test_dasha_ids_share_one_key():
     assert key_for("dasha_moon_saturn") == key_for("dasha_venus_sun") == "dasha"
 
 
-def test_localize_falls_back_and_flags():
+def _devanagari(text: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in text)
+
+
+def test_localize_uses_engine_hindi_and_keeps_english_fallback():
     card = {"dos": [{"id": "amavasya", "params": {}, "reason": "r"}], "donts": [], "why": [],
             "theme": None, "coming_up": None}
     c = cat.Catalog([("amavasya", "en", 1, "A quiet day for rest and reflection.", "reviewed", "t")])
     out, in_hi = localize(card, c, "hi", "s")
-    assert out["dos"][0]["text"] == "A quiet day for rest and reflection." and out["dos"][0]["text_lang"] == "en"
-    assert in_hi is False
+    assert out["dos"][0]["text_lang"] == "hi" and in_hi is True
+    assert _devanagari(out["dos"][0]["text"]) and "अमावस्या" in out["dos"][0]["text"]
+    assert out["dos"][0]["text"] != "A quiet day for rest and reflection."  # English snippet not shown to Hindi
     out, in_en = localize(card, c, "en", "s")
-    assert in_en is True
+    assert out["dos"][0]["text"] == "A quiet day for rest and reflection." and in_en is True
     out, none = localize(card, cat.EMPTY, "en", "s")
     assert out["dos"][0]["text"] is None and none is False
     assert "text" not in card["dos"][0]  # the cached core is never mutated
+
+
+def test_hindi_today_sentences_from_the_screenshot_are_hindi():
+    card = {
+        "dos": [{"id": "nakshatra_chara", "params": {"nakshatra": 7, "suits": ["travel", "vehicles", "movement"]},
+                 "reason": "The Moon's star today is Punarvasu, a moving star. Good for travel, vehicles and movement."}],
+        "donts": [{"id": "chandra_bala_poor", "params": {"house": 10},
+                   "reason": "The Moon is in the part of your life about career. A day for a measured pace and routine tasks."}],
+        "why": [], "theme": None, "coming_up": None,
+    }
+    out, ok = localize(card, cat.EMPTY, "hi", "s")
+    assert ok is True
+    dos, donts = out["dos"][0]["text"], out["donts"][0]["text"]
+    assert "पुनर्वसु" in dos and "चलता नक्षत्र" in dos and "यात्रा" in dos and "वाहन" in dos
+    assert "संयमित गति" in donts and "रोज़ के कामों" in donts
+    assert "The Moon" not in dos and "The Moon" not in donts and "moving star" not in dos
+
+
+def test_localize_handles_an_old_cached_core_without_hindi_fields():
+    # A cached card built before the Hindi fields existed: no reason_hi, no window Hindi labels.
+    old = {
+        "dos": [{"id": "chandra_bala_good", "params": {"house": 10}, "reason": "engine English"}],
+        "donts": [], "why": [], "theme": None, "coming_up": None,
+        "windows": {"best": [{"label": "Amrit", "start": "s", "end": "e", "reason": "A good stretch."}],
+                    "avoid": [{"label": "Rahu Kaal", "start": "s", "end": "e", "reason": "An unsettled stretch."}]},
+    }
+    out, ok = localize(old, cat.EMPTY, "hi", "s")
+    assert ok is True and _devanagari(out["dos"][0]["text"])
+    assert out["windows"]["best"][0]["label"] == "अमृत" and out["windows"]["best"][0]["reason"] != "A good stretch."
+    assert out["windows"]["avoid"][0]["label"] == "राहु काल" and out["windows"]["avoid"][0]["reason"] != "An unsettled stretch."
+    assert old["dos"][0]["reason"] == "engine English" and old["windows"]["best"][0]["label"] == "Amrit"  # never mutated
+    en, _ = localize(old, cat.EMPTY, "en", "s")
+    assert en["windows"]["best"][0]["label"] == "Amrit" and en["windows"]["avoid"][0]["reason"] == "An unsettled stretch."
+
+
+def test_every_engine_signal_has_hindi_wording(real_signals):
+    for sig in real_signals:
+        assert sig.reason_hi and _devanagari(sig.reason_hi), (sig.id, sig.reason_hi)
+        assert "{" not in sig.reason_hi
 
 
 # ------------------------------------------------------------------ importer and database
@@ -274,8 +318,7 @@ def test_api_hides_drafts_unless_allowed(client, monkeypatch):
         cat.reset()
 
 
-def test_api_partial_hindi_falls_back_to_english_per_line(client):
-    # Only English exists for some keys: the card must say it is not fully translated.
+def test_api_uses_engine_hindi_when_only_english_snippets_exist(client):
     with client.session_factory() as db:
         for s in synthetic():
             if s.lang == "en":
@@ -284,5 +327,6 @@ def test_api_partial_hindi_falls_back_to_english_per_line(client):
         db.commit()
     cat.reset()
     r = client.get("/v1/horoscope/rashi/5?date=2025-11-05&lang=hi").json()
-    assert r["translated"] is False and r["text_language"] == "en"
-    assert all(s["text_lang"] == "en" for s in r["dos"] + r["donts"])
+    assert r["translated"] is True and r["text_language"] == "hi"
+    assert all(s["text_lang"] == "hi" and "Test line" not in s["text"] for s in r["dos"] + r["donts"])
+    assert all(_devanagari(s["text"]) for s in r["dos"] + r["donts"])
