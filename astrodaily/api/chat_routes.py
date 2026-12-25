@@ -2,11 +2,12 @@
 import json
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, Field, StrictBool
+from pydantic import BaseModel, Field, SkipValidation, StrictBool, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -19,7 +20,7 @@ from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
 from ..db import get_db
 from ..horoscope.card import DISCLAIMER
-from ..models import BirthProfile, ChatConversation, User, primary_profile
+from ..models import BirthProfile, ChatConversation, ChatMessage, User, primary_profile
 from ..ratelimit import limit
 from .profile_routes import require_consent
 
@@ -45,17 +46,52 @@ def get_llm_client() -> LlmClient | None:
 TOPICS = ("planet", "today", "week", "worship", "chart", "period", "calendar", "moon", "datecheck")
 
 
-class ConversationIn(BaseModel):
-    profile_id: uuid.UUID | None = None  # default: your first profile
+TopicLabel = Annotated[str, Field(max_length=80)]
+TopicNote = Annotated[str, Field(max_length=600)]
+
+
+class ScreenIn(BaseModel):
     topic: str | None = None  # opened from a screen: one of TOPICS
-    topic_label: str | None = Field(None, max_length=80)  # what the person was looking at, in a few words
-    topic_note: str | None = Field(None, max_length=600)  # a few plain facts shown on that screen (display text, not chart data)
+    topic_label: TopicLabel | None = None
+    topic_note: TopicNote | None = None
+
+    def check_topic(self) -> None:
+        if self.topic is not None and self.topic not in TOPICS:
+            raise HTTPException(status_code=422, detail="Unknown topic")
+
+    def display_context(self) -> tuple[str | None, str | None]:
+        return (" ".join((self.topic_label or "").split()) or None,
+                " ".join((self.topic_note or "").split()) or None)
+
+
+class ConversationIn(ScreenIn):
+    profile_id: uuid.UUID | None = None  # default: your first profile
 
 
 class MessageIn(BaseModel):
     text: str
     lang: Lang | None = None  # default: your account language
     dhruv: StrictBool = False  # opt in to Dhruv's voice for a screen-specific conversation
+
+
+class ConversationMessageIn(MessageIn):
+    # Validate these only after establishing that the conversation belongs to the caller and is Dhruv's.
+    topic: SkipValidation[str | None] = None
+    topic_label: SkipValidation[TopicLabel | None] = None
+    topic_note: SkipValidation[TopicNote | None] = None
+
+    def screen_context(self, conv: ChatConversation) -> str | None:
+        if conv.kind != dhruv.KIND:
+            return None
+        try:
+            screen = ScreenIn(topic=self.topic, topic_label=self.topic_label, topic_note=self.topic_note)
+        except ValidationError as exc:
+            errors = [{**error, "loc": ("body", *error["loc"])} for error in exc.errors()]
+            raise RequestValidationError(errors) from exc
+        screen.check_topic()
+        if screen.topic is None:
+            return None
+        return " - ".join(part for part in screen.display_context() if part)
 
 
 class WelcomeIn(BaseModel):
@@ -97,6 +133,7 @@ class ReplyOut(BaseModel):
     reply: MessageOut
     remaining_today: int
     disclaimer: dict[str, str]
+    retry_after_seconds: int | None = None
 
 
 class AskTokenOut(BaseModel):
@@ -118,6 +155,20 @@ def _msg_out(m) -> MessageOut:
     return MessageOut(id=m.id, role=m.role, text=m.text, lang=m.lang, source=m.source, created_at=m.created_at)
 
 
+def _reply_out(db: Session, user: User, conv: ChatConversation, reply: ChatMessage, screen: str | None) -> ReplyOut:
+    remaining = remaining_for(db, user, conv, screen=screen)
+    retry = chat.retry_after_seconds(db, user, conv, screen=screen) if remaining == 0 else None
+    return ReplyOut(reply=_msg_out(reply), remaining_today=remaining, disclaimer=dict(DISCLAIMER),
+                    retry_after_seconds=retry)
+
+
+def _daily_limit_response(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> JSONResponse:
+    retry = chat.retry_after_seconds(db, user, conv, screen=screen)
+    return JSONResponse(status_code=429, content={
+        "detail": DAILY_LIMIT, "reason": "daily_limit", "premium": is_premium(user), "retry_after_seconds": retry,
+    }, headers={"Retry-After": str(retry)})
+
+
 def _own(db: Session, user: User, conv_id: uuid.UUID) -> ChatConversation:
     c = db.get(ChatConversation, conv_id)
     if c is None or c.user_id != user.id:  # someone else's conversation looks the same as a missing one
@@ -134,8 +185,7 @@ def _new_conversation(body: ConversationIn, user: User, db: Session) -> ChatConv
         profile = db.get(BirthProfile, body.profile_id)
         if profile is None or profile.user_id != user.id:
             raise HTTPException(status_code=404, detail="Profile not found")
-    if body.topic is not None and body.topic not in TOPICS:
-        raise HTTPException(status_code=422, detail="Unknown topic")
+    body.check_topic()
     cap = get_settings().chat_max_conversations
     capped = (ChatConversation.user_id == user.id, ChatConversation.kind != dhruv.KIND)
     count = db.scalar(select(func.count(ChatConversation.id)).where(*capped)) or 0
@@ -148,10 +198,9 @@ def _new_conversation(body: ConversationIn, user: User, db: Session) -> ChatConv
         count -= len(old)
     if count >= cap:
         raise HTTPException(status_code=409, detail="Too many conversations. Delete an old one first.")
-    label = " ".join(body.topic_label.split()) if body.topic_label else None
-    note = " ".join(body.topic_note.split()) if body.topic_note else None
-    c = ChatConversation(user_id=user.id, profile_id=profile.id, topic=body.topic, topic_label=label or None,
-                         topic_note=note or None, title=label[:80] if (body.topic and label) else None)
+    label, note = body.display_context()
+    c = ChatConversation(user_id=user.id, profile_id=profile.id, topic=body.topic, topic_label=label,
+                         topic_note=note, title=label if body.topic else None)
     db.add(c)
     return c
 
@@ -229,28 +278,25 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
     try:
         reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
     except chat.DailyLimitReached:
-        retry = chat.retry_after_seconds(db, user, conv)
-        return JSONResponse(status_code=429, content={"detail": DAILY_LIMIT, "premium": is_premium(user),
-                                                      "retry_after_seconds": retry},
-                            headers={"Retry-After": str(retry)})
+        return _daily_limit_response(db, user, conv)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
     return QuickAskOut(reply=reply.text, remaining_today=remaining_for(db, user, conv))
 
 
-@router.post("/conversations/{conv_id}/messages", response_model=ReplyOut)
-def send_message(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(require_consent),
-                 db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)) -> ReplyOut:
+@router.post("/conversations/{conv_id}/messages", response_model=ReplyOut, response_model_exclude_none=True)
+def send_message(conv_id: uuid.UUID, body: ConversationMessageIn, user: User = Depends(require_consent),
+                 db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)) -> ReplyOut | JSONResponse:
     conv = _own(db, user, conv_id)
     text, lang = _message_input(body, user)
+    screen = body.screen_context(conv)
     try:
-        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
+        reply = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen)
     except chat.DailyLimitReached:
-        raise HTTPException(status_code=429, detail=DAILY_LIMIT)
+        return _daily_limit_response(db, user, conv, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
-    return ReplyOut(reply=_msg_out(reply), remaining_today=remaining_for(db, user, conv),
-                    disclaimer=dict(DISCLAIMER))
+    return _reply_out(db, user, conv, reply, screen)
 
 
 def _sse(event: str, data: dict) -> str:
@@ -258,7 +304,7 @@ def _sse(event: str, data: dict) -> str:
 
 
 @router.post("/conversations/{conv_id}/messages/stream")
-def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depends(require_consent),
+def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: User = Depends(require_consent),
                         db: Session = Depends(get_db), client: LlmClient | None = Depends(get_llm_client)):
     """Same as POST .../messages, but the reply arrives as server-sent events while the model writes it:
     ``delta`` {text} (more text), ``replace`` {text} (the finished answer was swapped by the tone check or is a fixed
@@ -266,11 +312,12 @@ def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depend
     stored then). Problems found before the first word use the same status codes as the plain endpoint."""
     conv = _own(db, user, conv_id)
     text, lang = _message_input(body, user)
-    events = chat.respond_stream(db, user, conv, text, lang, client, dhruv_client=body.dhruv)
+    screen = body.screen_context(conv)
+    events = chat.respond_stream(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen)
     try:
         first = next(events)  # fails here, before any output, when the cap is reached or the model is unavailable
     except chat.DailyLimitReached:
-        raise HTTPException(status_code=429, detail=DAILY_LIMIT)
+        return _daily_limit_response(db, user, conv, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
 
@@ -279,9 +326,7 @@ def send_message_stream(conv_id: uuid.UUID, body: MessageIn, user: User = Depend
         while True:
             kind, value = pending
             if kind == "done":
-                yield _sse("done", {"reply": _msg_out(value).model_dump(mode="json"),
-                                    "remaining_today": remaining_for(db, user, conv),
-                                    "disclaimer": dict(DISCLAIMER)})
+                yield _sse("done", _reply_out(db, user, conv, value, screen).model_dump(mode="json", exclude_none=True))
             else:
                 yield _sse(kind, {"text": value})
             try:

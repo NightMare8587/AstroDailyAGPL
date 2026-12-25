@@ -129,7 +129,8 @@ def test_daily_cap_shares_usage_and_reports_rolling_retry(ready, fake_store, mon
     r = ask(api, ask_h)
     assert r.status_code == 429
     body = r.json()
-    assert set(body) == {"detail", "premium", "retry_after_seconds"}
+    assert set(body) == {"detail", "reason", "premium", "retry_after_seconds"}
+    assert body["reason"] == "daily_limit"
     assert body["premium"] is premium
     assert 3590 <= body["retry_after_seconds"] <= 3600
     assert r.headers["Retry-After"] == str(body["retry_after_seconds"])

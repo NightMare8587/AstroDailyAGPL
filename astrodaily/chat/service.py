@@ -34,20 +34,22 @@ def messages_today(db: Session, user: User, now: datetime | None = None, topic: 
                                                               ChatUsage.topic == topic)) or 0
 
 
-def limit_for(user: User, conv: ChatConversation) -> int:
-    return chat_topic_limit(user) if conv.topic else chat_limit(user)
+def _limit_for(user: User, topic: bool) -> int:
+    return chat_topic_limit(user) if topic else chat_limit(user)
 
 
-def remaining_for(db: Session, user: User, conv: ChatConversation) -> int:
-    return max(0, limit_for(user, conv) - messages_today(db, user, topic=bool(conv.topic)))
+def remaining_for(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> int:
+    topic = screen is not None or bool(conv.topic)
+    return max(0, _limit_for(user, topic) - messages_today(db, user, topic=topic))
 
 
-def retry_after_seconds(db: Session, user: User, conv: ChatConversation) -> int:
+def retry_after_seconds(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> int:
     """When usage will fall below the cap, even if it is currently over it after a plan change."""
-    cap = limit_for(user, conv)
+    topic = screen is not None or bool(conv.topic)
+    cap = _limit_for(user, topic)
     if cap <= 0:
         return int(USAGE_WINDOW.total_seconds())
-    usage = db.scalar(select(ChatUsage.created_at).where(ChatUsage.user_id == user.id, ChatUsage.topic == bool(conv.topic))
+    usage = db.scalar(select(ChatUsage.created_at).where(ChatUsage.user_id == user.id, ChatUsage.topic == topic)
                       .order_by(ChatUsage.created_at.desc()).offset(cap - 1).limit(1))
     if usage is None:
         return 1
@@ -63,6 +65,7 @@ def _title(text: str) -> str:
 @dataclass
 class _Prep:
     crisis: bool
+    topic: bool
     system: str = ""
     turns: list[Turn] | None = None
 
@@ -73,15 +76,16 @@ def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
 
 
 def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-             dhruv_client: bool) -> _Prep:
+             dhruv_client: bool, screen: str | None) -> _Prep:
     """The checks and the prompt, before anything is asked of the model."""
     s = get_settings()
     crisis = is_crisis(text)
+    topic = screen is not None or bool(conv.topic)
     # The daily cap protects cost; it must never stand between a person in distress and the helpline answer.
-    if not crisis and messages_today(db, user, topic=bool(conv.topic)) >= limit_for(user, conv):
+    if not crisis and messages_today(db, user, topic=topic) >= _limit_for(user, topic):
         raise DailyLimitReached
     if crisis:
-        return _Prep(True)
+        return _Prep(True, topic)
     if client is None:
         raise LlmError("not configured")
     profile = db.get(BirthProfile, conv.profile_id) if conv.profile_id else None
@@ -91,9 +95,9 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     # Gemini starts with a user turn. Keep Dhruv's opening in the prompt so "tell me more" still has context.
     opening = [m.text for m in takewhile(lambda m: m.role == "assistant", messages)]
     history = [Turn(m.role, m.text) for m in messages[len(opening):]]
-    system = system_prompt(lang, build_context(user, profile), conv.summary, _topic(conv),
+    system = system_prompt(lang, build_context(user, profile), conv.summary, screen if screen is not None else _topic(conv),
                            dhruv=dhruv_client or conv.kind == DHRUV, opening=opening)
-    return _Prep(False, system, history + [Turn("user", text)])
+    return _Prep(False, topic, system, history + [Turn("user", text)])
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
@@ -107,10 +111,10 @@ def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tu
 
 
 def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str, source: str,
-           result: LlmResult | None) -> ChatMessage:
+           result: LlmResult | None, *, topic: bool) -> ChatMessage:
     now = datetime.now(timezone.utc)
     conv.messages.append(ChatMessage(role="user", text=text, lang=lang, source="user", created_at=now))
-    db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=bool(conv.topic)))
+    db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=topic))
     msg = ChatMessage(role="assistant", text=reply, lang=lang, source=source, model=result.model if result else None,
                       tokens_in=result.tokens_in if result else None, tokens_out=result.tokens_out if result else None,
                       created_at=now + timedelta(microseconds=1))
@@ -144,27 +148,27 @@ def compact(db: Session, conv: ChatConversation, client: LlmClient | None) -> No
 
 
 def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-            *, dhruv_client: bool = False) -> ChatMessage:
+            *, dhruv_client: bool = False, screen: str | None = None) -> ChatMessage:
     """Store the user's message and the reply, and return the reply. Raises DailyLimitReached, or LlmError when
     the model is unavailable (in which case nothing is stored, so the person can simply try again)."""
-    prep = _prepare(db, user, conv, text, lang, client, dhruv_client)
+    prep = _prepare(db, user, conv, text, lang, client, dhruv_client, screen)
     if prep.crisis:
-        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None)
+        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
     else:
         reply, source, result = _checked(client, prep, client.generate(prep.system, prep.turns), lang)
-        msg = _store(db, conv, text, lang, reply, source, result)
+        msg = _store(db, conv, text, lang, reply, source, result, topic=prep.topic)
     compact(db, conv, client)
     return msg
 
 
 def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
-                   *, dhruv_client: bool = False
+                   *, dhruv_client: bool = False, screen: str | None = None
                    ) -> Iterator[tuple[str, object]]:
     """The same turn as ``respond``, as events: ("delta", text) while the model writes, ("replace", text) if the tone
     check swaps the finished answer for another, then ("done", the stored reply). Nothing is stored unless it finishes."""
-    prep = _prepare(db, user, conv, text, lang, client, dhruv_client)
+    prep = _prepare(db, user, conv, text, lang, client, dhruv_client, screen)
     if prep.crisis:
-        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None)
+        msg = _store(db, conv, text, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
         yield "replace", msg.text
         yield "done", msg
         compact(db, conv, client)
@@ -179,7 +183,7 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
     reply, source, result = _checked(client, prep, result, lang)
     if reply != streamed:
         yield "replace", reply
-    msg = _store(db, conv, text, lang, reply, source, result)
+    msg = _store(db, conv, text, lang, reply, source, result, topic=prep.topic)
     yield "done", msg
     compact(db, conv, client)
 

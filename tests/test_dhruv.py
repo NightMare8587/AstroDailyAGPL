@@ -1,4 +1,4 @@
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
 
 import pytest
 from sqlalchemy import func, select
@@ -6,10 +6,11 @@ from sqlalchemy import func, select
 from astrodaily.chat import dhruv
 from astrodaily.config import get_settings
 from astrodaily.content import catalog
-from astrodaily.models import ChatMessage, ChatUsage, DeviceToken
+from astrodaily.models import ChatMessage, ChatUsage, DeviceToken, User
 from astrodaily.notify import extras, transit, worship
 
-from test_chat import FakeLlm, api, convo, login, profile, ready, say, use_llm  # noqa: F401
+from test_billing import buy, fake_store  # noqa: F401
+from test_chat import FakeLlm, api, convo, login, profile, ready, say, sse, stream, use_llm  # noqa: F401
 from test_notifications import FakeResp, FakeSender, TOKEN_A, TOKEN_B, at, db, fcm, mk, run  # noqa: F401
 from test_quick_ask import ask, bearer, issue
 
@@ -62,6 +63,107 @@ def test_dhruv_survives_the_conversation_cap_and_gets_quick_ask_with_the_current
     assert result["message"] in system and [turn.role for turn in turns] == ["user"]
     detail = api.get(f"/v1/chat/conversations/{cid}", headers=headers).json()
     assert [m["role"] for m in detail["messages"]] == ["assistant"] + ["user", "assistant"] * 3
+
+
+def test_dhruv_screen_turns_share_the_legacy_screen_allowance_and_keep_main_separate(ready, monkeypatch):
+    api, headers = ready
+    monkeypatch.setattr(get_settings(), "chat_free_daily_message_limit", 1)
+    monkeypatch.setattr(get_settings(), "rate_limit_chat_per_minute", 30)
+    llm = use_llm(FakeLlm())
+    cid = welcome(api, headers).json()["conversation_id"]
+    legacy = convo(api, headers, topic="today")
+    assert say(api, headers, legacy).json()["remaining_today"] == 2
+    assert say(api, headers, cid).json()["remaining_today"] == 0
+    assert say(api, headers, cid).status_code == 429
+
+    r = stream(api, headers, cid, topic="worship", topic_label="  Tuesday\n  worship ", topic_note="  A short  mantra ")
+    assert r.status_code == 200 and sse(r)[-1][1]["remaining_today"] == 1
+    assert "Tuesday worship - A short mantra" in llm.calls[-1][0]
+    assert say(api, headers, cid, topic="datecheck").json()["remaining_today"] == 0
+    assert "Tuesday worship - A short mantra" not in llm.calls[-1][0]
+    assert say(api, headers, cid, topic="planet").status_code == 429
+    assert stream(api, headers, cid, topic="planet").status_code == 429
+    assert say(api, headers, legacy).status_code == 429
+
+    detail = api.get(f"/v1/chat/conversations/{cid}", headers=headers).json()
+    assert detail["topic"] is None and detail["topic_label"] is None
+    assert [m["role"] for m in detail["messages"]] == ["assistant"] + ["user", "assistant"] * 3
+
+
+def test_dhruv_screen_turn_leaves_premium_main_allowance_available(ready, fake_store):
+    api, headers = ready
+    assert buy(api, headers).status_code == 200
+    use_llm(FakeLlm())
+    cid = welcome(api, headers).json()["conversation_id"]
+    assert say(api, headers, cid, topic="week", topic_note="Overview").json()["remaining_today"] == 9
+    reply = say(api, headers, cid).json()
+    assert reply["remaining_today"] == 29 and "retry_after_seconds" not in reply
+
+
+@pytest.mark.parametrize("send", [say, stream])
+@pytest.mark.parametrize("topic, expected_hours", [(None, 4), ("today", 18)])
+def test_dhruv_reports_when_the_used_allowance_frees_up(ready, monkeypatch, send, topic, expected_hours):
+    api, headers = ready
+    settings = get_settings()
+    monkeypatch.setattr(settings, "chat_free_daily_message_limit", 2)
+    monkeypatch.setattr(settings, "chat_free_topic_message_limit", 2)
+    use_llm(FakeLlm())
+    cid = welcome(api, headers).json()["conversation_id"]
+    now = datetime.now(timezone.utc)
+    with api.session_factory() as session:
+        uid = session.scalar(select(User.id))
+        session.add_all([
+            ChatUsage(user_id=uid, topic=False, created_at=now - timedelta(hours=20)),
+            ChatUsage(user_id=uid, topic=True, created_at=now - timedelta(hours=6)),
+        ])
+        session.commit()
+    fields = {"topic": topic} if topic else {}
+    result = send(api, headers, cid, **fields)
+    assert result.status_code == 200
+    reply = sse(result)[-1][1] if send is stream else result.json()
+    assert reply["remaining_today"] == 0
+    seconds = expected_hours * 3600
+    assert seconds - 10 <= reply["retry_after_seconds"] <= seconds
+
+    blocked = send(api, headers, cid, **fields)
+    assert blocked.status_code == 429
+    body = blocked.json()
+    assert set(body) == {"detail", "reason", "premium", "retry_after_seconds"}
+    assert body["reason"] == "daily_limit" and body["premium"] is False
+    assert seconds - 10 <= body["retry_after_seconds"] <= seconds
+    assert blocked.headers["Retry-After"] == str(body["retry_after_seconds"])
+
+
+@pytest.mark.parametrize("send", [say, stream])
+def test_dhruv_rate_limit_is_distinct_from_reply_limit(ready, monkeypatch, send):
+    api, headers = ready
+    monkeypatch.setattr(get_settings(), "rate_limit_chat_per_minute", 1)
+    cid = welcome(api, headers).json()["conversation_id"]
+    result = send(api, headers, cid, topic="today")
+    assert result.status_code == 429
+    assert result.json() == {"detail": "Too many requests. Please slow down."}
+
+
+def test_topic_fields_are_validated_for_dhruv_and_ignored_in_legacy_chats(ready, monkeypatch):
+    api, headers = ready
+    monkeypatch.setattr(get_settings(), "rate_limit_chat_per_minute", 30)
+    llm = use_llm(FakeLlm())
+    cid = welcome(api, headers).json()["conversation_id"]
+    bad_fields = [
+        {"topic": "unknown"},
+        {"topic_label": "x" * 81, "topic": "today"},
+        {"topic_note": "x" * 601, "topic": "today"},
+        {"topic_note": ["invalid"], "topic": "today"},
+    ]
+    for fields in bad_fields:
+        assert say(api, headers, cid, **fields).status_code == 422
+        assert stream(api, headers, cid, **fields).status_code == 422
+    assert not llm.calls
+    legacy = convo(api, headers, topic="today", topic_note="Original screen")
+    invalid = {"topic": "unknown", "topic_label": "x" * 81, "topic_note": ["invalid"]}
+    assert say(api, headers, legacy, **invalid).json()["remaining_today"] == 2
+    assert sse(stream(api, headers, legacy, **invalid))[-1][1]["remaining_today"] == 1
+    assert all("Original screen" in system for system, _ in llm.calls)
 
 
 def test_device_capability_is_per_token_and_defaults_to_false(ready):
