@@ -6,6 +6,7 @@ from .api.auth_routes import router as auth_router
 from .api.billing_routes import router as billing_router
 from .api.chat_routes import quick_ask_router, router as chat_router
 from .api.daily_text_routes import router as daily_text_router
+from .api.fast_routes import router as fast_router
 from .api.chart_kind_routes import router as chart_kind_router
 from .api.love_routes import router as love_router
 from .api.muhurta_routes import router as muhurta_router
@@ -62,3 +63,4 @@ app.include_router(sound_router)
 app.include_router(google_billing_router)
 app.include_router(admin_router)
 app.include_router(sky_router)
+app.include_router(fast_router)

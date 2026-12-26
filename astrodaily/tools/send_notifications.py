@@ -17,6 +17,7 @@ from ..content.catalog import load_catalog
 from ..db import normalize_database_url
 from ..notify.dispatch import run_once
 from ..notify.extras import run_extras_once
+from ..notify.fasts import run_fasts_once
 from ..notify.offers import run_offers_once
 from ..notify.sender import LogSender, make_sender
 from ..notify.transit import run_transit_once
@@ -39,14 +40,16 @@ def main(argv: list[str] | None = None) -> int:
         alerts = run_transit_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         extras = run_extras_once(db, sender, load_catalog(db), max_late_minutes=s.notify_max_late_minutes,
                                  dry_run=args.dry_run)
+        fasts = run_fasts_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         worship = run_worship_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         offers = run_offers_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
     print(res)
     print("transit alerts:", alerts)
     print("extras:", extras)
+    print("fasts:", fasts)
     print("worship:", worship)
     print("offers:", offers)
-    return 1 if any(run.errors for run in (res, alerts, extras, worship, offers)) else 0
+    return 1 if any(run.errors for run in (res, alerts, extras, fasts, worship, offers)) else 0
 
 
 if __name__ == "__main__":

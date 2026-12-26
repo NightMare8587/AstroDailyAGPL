@@ -70,6 +70,9 @@ class User(Base):
     planet_cards: Mapped[list["DailyPlanetCards"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     match_summaries: Mapped[list["MatchSummary"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     chat_usage: Mapped[list["ChatUsage"]] = relationship(cascade="all, delete-orphan")
+    chat_reports: Mapped[list["ChatReport"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan", order_by="ChatReport.created_at"
+    )
     subscriptions: Mapped[list["Subscription"]] = relationship(cascade="all, delete-orphan")
 
 
@@ -259,6 +262,8 @@ class NotificationPrefs(Base):
     extras_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # the weekday worship reminder ("Tuesday is Hanuman's day"); religious, so it is off until the person turns it on
     worship_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # fasts the user keeps (comma-separated: ekadashi, pradosh, sankashti, purnima)
+    fasts: Mapped[str] = mapped_column(String(64), default="", server_default="")
     offers_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -463,6 +468,23 @@ class MatchSummary(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="match_summaries")
+
+
+class ChatReport(Base):
+    """A user report on a Dhruv reply. Personal data: deleted when the account is deleted."""
+    __tablename__ = "chat_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("chat_conversations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    reason: Mapped[str] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    message_text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="chat_reports")
 
 
 def primary_profile(user: "User") -> "BirthProfile | None":

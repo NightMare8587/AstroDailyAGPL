@@ -252,6 +252,7 @@ class NotificationExport(BaseModel):
     extras_enabled: bool = False
     worship_enabled: bool = False
     offers_enabled: bool = True
+    fasts: list[str] = []
     devices: list[DeviceExport]
 
 
@@ -295,6 +296,13 @@ class MatchSummaryExport(BaseModel):
     created_at: datetime
 
 
+class ChatReportExport(BaseModel):
+    reason: str
+    note: str | None = None
+    message_text: str
+    created_at: datetime
+
+
 class ExportOut(BaseModel):
     account: UserOut
     consented_at: datetime | None
@@ -304,6 +312,7 @@ class ExportOut(BaseModel):
     notifications: NotificationExport | None = None
     subscriptions: list[SubscriptionExport] = []
     chats: list[ChatExport] = []
+    chat_reports: list[ChatReportExport] = []
     daily_horoscopes: list[DailyHoroscopeExport] = []
     love_readings: list[LoveReadingExport] = []
     planet_cards: list[PlanetCardsExport] = []
@@ -326,6 +335,8 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                      chats=[ChatExport(id=str(c.id), title=c.title, summary=c.summary, created_at=c.created_at,
                                        messages=[ChatMessageExport(role=m.role, text=m.text, created_at=m.created_at)
                                                  for m in c.messages]) for c in user.conversations],
+                     chat_reports=[ChatReportExport(reason=r.reason, note=r.note, message_text=r.message_text,
+                                                    created_at=r.created_at) for r in user.chat_reports],
                      daily_horoscopes=[DailyHoroscopeExport(date=h.local_date, lang=h.lang, text=h.text,
                                                             created_at=h.created_at) for h in user.daily_horoscopes],
                      love_readings=[LoveReadingExport(lang=r.lang, text=r.text, created_at=r.created_at)
@@ -341,6 +352,7 @@ def _notifications_export(user: User) -> NotificationExport | None:
     if p is None and not user.devices:
         return None
     # Push tokens are credentials for a phone, so the export lists devices without the token itself.
+    from ..calc.fasts import normalize_fast_kinds
     return NotificationExport(
         daily_enabled=bool(p and p.daily_enabled),
         daily_time=p.daily_time.strftime("%H:%M") if p else "07:30",
@@ -348,5 +360,6 @@ def _notifications_export(user: User) -> NotificationExport | None:
         extras_enabled=bool(p and p.extras_enabled),
         worship_enabled=bool(p and p.worship_enabled),
         offers_enabled=p.offers_enabled if p else True,
+        fasts=normalize_fast_kinds(p.fasts if p else ""),
         devices=[DeviceExport(platform=d.platform, created_at=d.created_at, last_seen_at=d.last_seen_at,
                               active=d.disabled_at is None) for d in user.devices])

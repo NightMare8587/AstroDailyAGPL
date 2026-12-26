@@ -61,13 +61,14 @@ def ayanamsa(jd_ut: float) -> float:
     return swe.get_ayanamsa_ut(jd_ut)
 
 
-def _rise_set(jd_start: float, lat: float, lon: float, rsmi: int) -> float:
+def _rise_set(jd_start: float, lat: float, lon: float, rsmi: int, body: int = swe.SUN) -> float:
     _prepare()
     res, tret = swe.rise_trans(
-        jd_start, swe.SUN, rsmi, (lon, lat, 0.0), 1013.25, 15.0, _base_flags
+        jd_start, body, rsmi, (lon, lat, 0.0), 1013.25, 15.0, _base_flags
     )
     if res != 0:
-        raise ValueError("Sun does not rise or set at this location on this date")
+        name = "Moon" if body == swe.MOON else "Sun"
+        raise ValueError(f"{name} does not rise or set at this location on this date")
     return tret[0]
 
 
@@ -77,6 +78,17 @@ def next_sunrise(jd_start: float, lat: float, lon: float) -> float:
 
 def next_sunset(jd_start: float, lat: float, lon: float) -> float:
     return _rise_set(jd_start, lat, lon, swe.CALC_SET)
+
+
+def next_moonrise(jd_start: float, lat: float, lon: float) -> float:
+    # Indian panchang moonrise uses the Moon's disc centre without atmospheric refraction.
+    return _rise_set(
+        jd_start,
+        lat,
+        lon,
+        swe.CALC_RISE | swe.BIT_DISC_CENTER | swe.BIT_NO_REFRACTION,
+        swe.MOON,
+    )
 
 
 def body_position(jd_ut: float, body: int) -> tuple[float, float]:

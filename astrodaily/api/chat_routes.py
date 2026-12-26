@@ -22,7 +22,7 @@ from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
 from ..db import get_db
 from ..horoscope.card import DISCLAIMER
-from ..models import BirthProfile, ChatConversation, ChatMessage, User, primary_profile
+from ..models import BirthProfile, ChatConversation, ChatMessage, ChatReport, User, primary_profile
 from ..ratelimit import limit
 from .profile_routes import require_consent
 
@@ -378,6 +378,48 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
                 return
 
     return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+ReportReason = Literal["inaccurate", "offensive", "harmful", "other"]
+
+
+class ReportIn(BaseModel):
+    reason: ReportReason
+    note: str | None = Field(default=None, max_length=500)
+    message_text: str = Field(min_length=1, max_length=4000)
+    conversation_id: uuid.UUID | None = None
+
+
+class ReportOut(BaseModel):
+    id: int
+    status: str = "received"
+
+
+@quick_ask_router.post("/chat/reports", status_code=201, response_model=ReportOut,
+                       dependencies=[Depends(limit("chat_report", "rate_limit_chat_per_minute"))])
+def report_reply(body: ReportIn, user: User = Depends(require_consent),
+                 db: Session = Depends(get_db)) -> ReportOut:
+    """Store an in-app report on a Dhruv reply. Deleted when the account is deleted."""
+    text = body.message_text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Message text is required")
+    note = " ".join((body.note or "").split()) or None
+    conv_id: uuid.UUID | None = None
+    if body.conversation_id is not None:
+        conv = db.get(ChatConversation, body.conversation_id)
+        if conv is not None and conv.user_id == user.id:
+            conv_id = conv.id
+    report = ChatReport(
+        user_id=user.id,
+        conversation_id=conv_id,
+        reason=body.reason,
+        note=note,
+        message_text=text,
+    )
+    db.add(report)
+    db.commit()
+    db.refresh(report)
+    return ReportOut(id=report.id)
 
 
 @router.delete("/conversations/{conv_id}", status_code=204)

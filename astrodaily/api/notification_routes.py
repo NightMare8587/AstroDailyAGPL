@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
+from ..calc.fasts import normalize_fast_kinds
 from ..config import get_settings
 from ..db import get_db
 from ..models import DeviceToken, InboxMessage, NotificationPrefs, User, utcnow
@@ -51,6 +52,7 @@ class PrefsOut(BaseModel):
     extras_enabled: bool
     worship_enabled: bool
     offers_enabled: bool
+    fasts: list[str] = []
     language: str
     devices: list[DeviceOut]
     # Messages need a birth profile (the card is personal) and at least one active device.
@@ -82,6 +84,7 @@ def _prefs_out(user: User) -> PrefsOut:
         daily_enabled=enabled, daily_time=p.daily_time if p else time(7, 30),
         transit_enabled=transit, extras_enabled=extras, worship_enabled=worship, language=user.language,
         offers_enabled=p.offers_enabled if p else True,
+        fasts=normalize_fast_kinds(p.fasts if p else ""),
         devices=[_device_out(d) for d in user.devices],
         ready_to_send=bool((enabled or transit or extras or worship) and user.profiles and any(d.disabled_at is None for d in user.devices)),
     )

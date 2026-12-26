@@ -6,7 +6,7 @@ Each day the most important one that applies is chosen (the order of ``PLAN``), 
 holds birth details: lock screens are public, so a message names only a planet, a day or an area of life.
 """
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from typing import Callable
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from ..billing.service import is_premium
 from ..calc import zodiac
+from ..calc.fasts import normalize_fast_kinds
 from ..calc.kundli import compute_chart, resolve_birth_moment
 from ..calc.panchang import compute_panchang
 from ..calc.transits import sign_at
@@ -58,6 +59,7 @@ class Ctx:
     moon_sign: int | None
     catalog: Catalog
     premium: bool
+    fast_notified: set[str] = field(default_factory=set)
 
     @property
     def i(self) -> int:
@@ -138,7 +140,10 @@ def _tithi_number(day: date, lat: float, lon: float, tz: str) -> int:
 
 def moon_day(c: Ctx) -> Plan | None:
     n = _tithi_number(c.day, c.lat, c.lon, c.tz)
+    kept = set(normalize_fast_kinds(c.user.notification_prefs.fasts if c.user.notification_prefs else ""))
     if n == 15:
+        if "purnima" in kept or "purnima" in c.fast_notified:
+            return None
         title, body = (_t("Full Moon today", "आज पूर्णिमा है", c),
                        _t("A good day to finish things and slow down. Tap to see your day.",
                           "काम पूरे करने और धीमे होने का अच्छा दिन। अपना दिन देखने के लिए टैप करें।", c))
@@ -151,6 +156,8 @@ def moon_day(c: Ctx) -> Plan | None:
         note = _t("It’s a new Moon today. I’d keep it simple and make room for one fresh intention.",
                   "आज अमावस्या है। मेरी सलाह है कि दिन सरल रखें और एक नई शुरुआत के लिए जगह बनाएँ।", c)
     elif n in (11, 26):
+        if "ekadashi" in kept or "ekadashi" in c.fast_notified:
+            return None
         title, body = (_t("Ekadashi today", "आज एकादशी है", c),
                        _t("Many people keep a light meal or a fast today. Tap to see the day.",
                           "बहुत लोग आज हल्का भोजन या व्रत रखते हैं। दिन देखने के लिए टैप करें।", c))
@@ -291,6 +298,11 @@ def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime
             NotificationLog.kind.startswith(PREFIX) | NotificationLog.kind.startswith(DHRUV_PREFIX + PREFIX),
             NotificationLog.local_date.between(*window))).all()
         if not (r.status == "failed" and r.attempts < MAX_ATTEMPTS)}
+    fast_sent = {(r.user_id, r.local_date, r.kind.removeprefix(DHRUV_PREFIX).removeprefix("f:")) for r in db.scalars(
+        select(NotificationLog).where(
+            NotificationLog.kind.startswith("f:") | NotificationLog.kind.startswith(DHRUV_PREFIX + "f:"),
+            NotificationLog.local_date.between(*window))).all()
+        if r.status != "failed" or r.attempts >= MAX_ATTEMPTS}
     for user in users:
         out.considered += 1
         profile = primary_profile(user)
@@ -306,8 +318,9 @@ def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime
             out.skipped += 1
             continue
         try:
+            fast_notified = {k for uid, d, k in fast_sent if uid == user.id and d == day - timedelta(days=1)}
             ctx = Ctx(user, profile, loc.latitude, loc.longitude, loc.timezone, day, user.language,
-                      _profile_moon(profile), catalog, is_premium(user))
+                      _profile_moon(profile), catalog, is_premium(user), fast_notified=fast_notified)
             plan = plan_for(ctx)
         except Exception as exc:  # one bad user must not stop the run
             out.errors.append(type(exc).__name__)

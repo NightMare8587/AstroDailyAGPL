@@ -240,3 +240,70 @@ def test_quiet_hours_only_change_opted_in_devices(db):
     db.commit()
     assert run(db, sender, at(21, 0, day=6)).sent == 1
     assert [token for token, _ in sender.calls] == [TOKEN_A, TOKEN_B, TOKEN_A]
+
+
+def test_report_dhruv_reply_requires_auth_consent_and_validates_payload(ready, monkeypatch):
+    import uuid
+    from astrodaily.models import ChatReport
+
+    api, headers = ready
+    other = login(api, sub="other-user")
+    profile(api, other, "Me")
+    other_cid = convo(api, other)
+    cid = welcome(api, headers).json()["conversation_id"]
+    payload = {"reason": "inaccurate", "message_text": "Wrong prediction", "conversation_id": cid}
+
+    assert api.post("/v1/chat/reports", json=payload).status_code == 401
+    assert api.post("/v1/chat/reports", headers=login(api, sub="noconsent", consent=False), json=payload).status_code == 403
+    assert api.post("/v1/chat/reports", headers=headers, json={**payload, "reason": "bad"}).status_code == 422
+    assert api.post("/v1/chat/reports", headers=headers, json={**payload, "message_text": "   "}).status_code == 422
+    assert api.post("/v1/chat/reports", headers=headers, json={**payload, "note": "x" * 501}).status_code == 422
+
+    # Stale/deleted or someone else's conversation_id is dropped instead of failing 404
+    stale = api.post("/v1/chat/reports", headers=headers, json={**payload, "conversation_id": other_cid})
+    assert stale.status_code == 201
+    missing = api.post("/v1/chat/reports", headers=headers, json={**payload, "conversation_id": str(uuid.uuid4())})
+    assert missing.status_code == 201
+    with api.session_factory() as session:
+        rows = session.scalars(select(ChatReport).order_by(ChatReport.id)).all()
+        assert [r.conversation_id for r in rows] == [None, None]
+
+    r = api.post("/v1/chat/reports", headers=headers, json={**payload, "note": "  Missed the date  "})
+    assert r.status_code == 201
+    assert r.json()["status"] == "received"
+
+    r2 = api.post("/v1/chat/reports", headers=headers, json={"reason": "other", "message_text": "Reply"})
+    assert r2.status_code == 201
+
+    exp = api.get("/v1/me/export", headers=headers).json()
+    assert [(item["reason"], item["note"], item["message_text"]) for item in exp["chat_reports"][-2:]] == [
+        ("inaccurate", "Missed the date", "Wrong prediction"),
+        ("other", None, "Reply"),
+    ]
+
+
+def test_report_dhruv_reply_is_rate_limited_and_deleted_with_account(ready, monkeypatch):
+    from astrodaily.models import ChatReport
+
+    api, headers = ready
+    other = login(api, sub="other-reporter")
+    assert api.post("/v1/chat/reports", headers=other, json={"reason": "harmful", "message_text": "Other"}).status_code == 201
+
+    from astrodaily import ratelimit
+    ratelimit.reset()
+    monkeypatch.setattr(get_settings(), "rate_limit_chat_per_minute", 2)
+    body = {"reason": "offensive", "message_text": "Bad reply"}
+    assert api.post("/v1/chat/reports", headers=headers, json=body).status_code == 201
+    assert api.post("/v1/chat/reports", headers=headers, json=body).status_code == 201
+    limited = api.post("/v1/chat/reports", headers=headers, json=body)
+    assert limited.status_code == 429
+    assert "Retry-After" in limited.headers
+
+    with api.session_factory() as session:
+        assert session.scalar(select(func.count(ChatReport.id))) == 3
+
+    assert api.delete("/v1/me", headers=headers).status_code == 204
+    with api.session_factory() as session:
+        remaining = session.scalars(select(ChatReport)).all()
+        assert [r.message_text for r in remaining] == ["Other"]
+
