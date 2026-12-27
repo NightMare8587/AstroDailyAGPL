@@ -166,6 +166,37 @@ def test_topic_fields_are_validated_for_dhruv_and_ignored_in_legacy_chats(ready,
     assert all("Original screen" in system for system, _ in llm.calls)
 
 
+@pytest.mark.parametrize("send", [say, stream])
+def test_match_topic_reaches_dhruv_and_only_a_send_uses_quota(ready, send):
+    api, headers = ready
+    llm = use_llm(FakeLlm())
+    fields = {
+        "topic": "match",
+        "topic_label": "Compatibility",
+        "topic_note": "Focus: yoni 1/4. Total: 33/36. Band: A very good match. Checks: yoni 1/4, nadi 8/8.",
+    }
+    legacy = convo(api, headers, **fields)
+    cid = welcome(api, headers).json()["conversation_id"]
+    def get_chat(chat_id):
+        return api.get(f"/v1/chat/conversations/{chat_id}", headers=headers).json()
+
+    assert get_chat(legacy)["topic"] == "match"
+    assert get_chat(legacy)["messages"] == []
+    assert [message["role"] for message in get_chat(cid)["messages"]] == ["assistant"]
+    assert not llm.calls
+    with api.session_factory() as session:
+        assert session.scalar(select(func.count(ChatUsage.id))) == 0
+
+    response = send(api, headers, cid, text="How can we talk about closeness?", **fields)
+    assert response.status_code == 200
+    system, _ = llm.calls[-1]
+    assert f"Compatibility - {fields['topic_note']}" in system
+    assert get_chat(cid)["topic"] is None
+    with api.session_factory() as session:
+        usage, = session.scalars(select(ChatUsage)).all()
+        assert usage.topic is True
+
+
 def test_device_capability_is_per_token_and_defaults_to_false(ready):
     api, headers = ready
     for body in ({"token": TOKEN_A, "dhruv": True}, {"token": TOKEN_B}):
