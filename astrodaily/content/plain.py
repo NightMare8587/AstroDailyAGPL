@@ -57,14 +57,14 @@ TITHI_KIND = {
     "Nanda": "a joyful Moon day",
     "Bhadra": "a healthy Moon day",
     "Jaya": "a winning Moon day",
-    "Purna": "a full Moon day",
+    "Purna": "a day of completion",
     "Rikta": "an empty Moon day",
 }
 TITHI_KIND_HI = {
     "Nanda": "एक आनंददायक चंद्र दिन",
     "Bhadra": "एक सेहतमंद चंद्र दिन",
     "Jaya": "एक विजयी चंद्र दिन",
-    "Purna": "एक पूर्ण चंद्र दिन",
+    "Purna": "पूर्णता का दिन",
     "Rikta": "एक खाली चंद्र दिन",
 }
 

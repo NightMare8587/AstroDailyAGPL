@@ -116,7 +116,12 @@ def signal_reason_hi(signal_id: str, params: dict[str, Any]) -> str:
     if signal_id in ("tithi_nanda", "tithi_bhadra", "tithi_jaya", "tithi_purna"):
         cat_name = params.get("category") or rules.TITHI_CATEGORIES.get(signal_id, ("",))[0]
         kind = plain.TITHI_KIND_HI.get(cat_name, "एक चंद्र दिन")
-        return f"आज {kind} ({_tithi_hi(params)}) है, और यह {plain.suits_text(params.get('suits', []), 'hi')} के लिए अच्छा है।"
+        suits = plain.suits_text(params.get("suits", []), "hi")
+        if signal_id == "tithi_purna":
+            return f"आज {kind} ({_tithi_hi(params)}) है।" + (
+                f" {suits} इस दिन के लिए उपयुक्त हैं।" if suits else ""
+            )
+        return f"आज {kind} ({_tithi_hi(params)}) है, और यह {suits} के लिए अच्छा है।"
     if signal_id == "special_ekadashi":
         which = "कृष्ण" if params.get("tithi_number") == 26 else "शुक्ल"
         return f"{which} एकादशी पारंपरिक रूप से सजग सादगी के लिए मानी जाती है।"
