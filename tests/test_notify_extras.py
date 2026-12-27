@@ -44,6 +44,20 @@ def test_the_right_message_goes_out_at_its_time(db, day, kind, hour, minute):
     assert push.title and push.body and push.data["click_action"]
 
 
+def test_ekadashi_moonday_opens_fasts_while_full_moon_opens_today(db):
+    u = mk(db)
+    u.notification_prefs.offers_enabled = False
+    db.commit()
+    s = FakeSender()
+    assert run(db, s, at(11, 2, 8, 35)).sent == 1  # Ekadashi
+    assert s.calls[0][1].data["click_action"] == "fasts"
+
+    db.query(NotificationLog).delete()
+    db.commit()
+    assert run(db, s, at(11, 5, 8, 35)).sent == 1  # Full Moon
+    assert s.calls[1][1].data["click_action"] == "today"
+
+
 def test_nothing_before_its_time_or_long_after(db):
     mk(db)
     s = FakeSender()

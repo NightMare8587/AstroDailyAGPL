@@ -141,6 +141,7 @@ def _tithi_number(day: date, lat: float, lon: float, tz: str) -> int:
 def moon_day(c: Ctx) -> Plan | None:
     n = _tithi_number(c.day, c.lat, c.lon, c.tz)
     kept = set(normalize_fast_kinds(c.user.notification_prefs.fasts if c.user.notification_prefs else ""))
+    click_action = "today"
     if n == 15:
         if "purnima" in kept or "purnima" in c.fast_notified:
             return None
@@ -158,6 +159,7 @@ def moon_day(c: Ctx) -> Plan | None:
     elif n in (11, 26):
         if "ekadashi" in kept or "ekadashi" in c.fast_notified:
             return None
+        click_action = "fasts"
         title, body = (_t("Ekadashi today", "आज एकादशी है", c),
                        _t("Many people keep a light meal or a fast today. Tap to see the day.",
                           "बहुत लोग आज हल्का भोजन या व्रत रखते हैं। दिन देखने के लिए टैप करें।", c))
@@ -165,7 +167,7 @@ def moon_day(c: Ctx) -> Plan | None:
                   "आज एकादशी है। मैं इससे जुड़ी परंपराओं के बारे में थोड़ा बता सकता हूँ।", c)
     else:
         return None
-    return Plan("x:moonday", time(8, 30), Push(title, body, {"type": "moon_day", "click_action": "today"}, dhruv_body=note))
+    return Plan("x:moonday", time(8, 30), Push(title, body, {"type": "moon_day", "click_action": click_action}, dhruv_body=note))
 
 
 # ------------------------------------------------------------------ the Moon in your own sign
