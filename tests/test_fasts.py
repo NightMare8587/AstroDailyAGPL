@@ -83,10 +83,10 @@ def test_ekadashi_and_other_edge_cases_across_2026_2027_in_delhi_and_pune():
         # Yogini & Devutthana Ekadashi (skipped at sunrise): Smarta observes start day Jul 10 / Nov 20
         assert date(2026, 7, 10) in ek_dates
         assert date(2026, 11, 20) in ek_dates
-        # Jan 19, 2027: Dwadashi ends before Jan 20 sunrise -> parana starts at sunrise, end is None
-        jan19 = next(f for f in by_kind["ekadashi"] if f.date == date(2027, 1, 19))
-        assert jan19.parana is not None and jan19.parana.start.date() == date(2027, 1, 20)
-        assert jan19.parana.end is None
+        # Jan 2027: no sunrise falls in the following Dwadashi -> the day before (Jan 18)
+        assert date(2027, 1, 18) in ek_dates and date(2027, 1, 19) not in ek_dates
+        # Mar 2027: Ekadashi covers two sunrises -> the second day
+        assert date(2027, 3, 4) in ek_dates and date(2027, 3, 3) not in ek_dates
 
         # Sankashti skipped at moonrise on Feb 24, 2027 -> still caught; Jun 3, 2026 overlap -> single date
         sk_dates = {f.date for f in by_kind["sankashti"]}
@@ -97,6 +97,20 @@ def test_ekadashi_and_other_edge_cases_across_2026_2027_in_delhi_and_pune():
         pu_dates = {f.date for f in by_kind["purnima"]}
         assert date(2026, 12, 23) in pu_dates
         assert date(2026, 6, 29) in pu_dates and date(2026, 6, 30) not in pu_dates
+
+
+def test_dates_and_windows_match_drik_panchang_where_rules_differ_by_day():
+    # Values read from drikpanchang.com for New Delhi.
+    items = upcoming_fasts(date(2027, 1, 1), date(2027, 12, 31), *DELHI)
+    by_day = {(f.kind, f.date): f for f in items}
+    parana = by_day[("ekadashi", date(2027, 1, 18))].parana
+    assert (parana.start.strftime("%d %H:%M"), parana.end.strftime("%H:%M")) == ("19 13:35", "15:42")
+    # Trayodashi starts after sunset on May 3 but covers more of that evening than of May 4
+    kaal = by_day[("pradosh", date(2027, 5, 3))].pradosh_kaal
+    assert "20:02" <= kaal.start.strftime("%H:%M") <= "20:04"
+    assert "21:05" <= kaal.end.strftime("%H:%M") <= "21:07"
+    # Purnima Vrat is a day before the calendar full moon here
+    assert ("purnima", date(2027, 8, 16)) in by_day and ("purnima", date(2027, 11, 13)) in by_day
 
 
 def test_ekadashi_parana_when_hari_vasara_ends_after_pratah_kaal():

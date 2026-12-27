@@ -1,15 +1,14 @@
 """Upcoming Hindu fast dates and home-city timings (Ekadashi, Pradosh, Sankashti, Purnima).
 
-Rules used here and where traditions differ:
+Rules used here and where traditions differ. They follow the main date Drik Panchang
+publishes and are checked against it for 2026-2028 (see tests/test_fasts.py):
 - Ekadashi (tithi 11 Shukla / 26 Krishna, 0-based 10 / 25):
-  Follows the Smarta / udaya-tithi rule:
-  1. A day is observed when Ekadashi is active at sunrise.
-  2. When Ekadashi spans two consecutive sunrises, if the first day still has Dashami at Arunodaya
-     (96 minutes / 2 muhurtas before sunrise, "Dashami-viddha"), both Smarta and Vaishnava
-     traditions move the fast to the second day; otherwise Smarta keeps the first pure sunrise
-     while Vaishnava (Gaudiya / ISKCON) generally keeps the second sunrise.
-  3. When Ekadashi starts after sunrise on day D and ends before sunrise on day D+1 (kshaya /
-     skipped at sunrise), Smarta observes day D whereas Vaishnava observes day D+1.
+  Smarta rule. Vaishnava (Gaudiya / ISKCON) dates can be a day later and are not shown.
+  1. The day with Ekadashi at sunrise.
+  2. When Ekadashi covers two consecutive sunrises, the second day.
+  3. When Ekadashi covers one sunrise but no sunrise falls in Dwadashi (kshaya Dwadashi),
+     the day before.
+  4. When no sunrise falls in Ekadashi, the day on which it starts.
   - Ekadashi Parana window (on D+1, the morning after the fast):
     Parana cannot begin before sunrise or before Hari Vasara ends (the first 1/4 of Dwadashi).
     Letting daytime = next_sunset - next_sunrise split into 5 equal parts:
@@ -23,19 +22,16 @@ Rules used here and where traditions differ:
     if Dwadashi ends before Madhyahna ends). If Dwadashi ends before next sunrise (rare kshaya
     Dwadashi), parana_end is None (broken right after sunrise).
 - Pradosh (tithi 13 Shukla / 28 Krishna, 0-based 12 / 27):
-  Observed on the day Trayodashi prevails during Pradosh Kaal (tested at sunset + 36 min,
-  taking the first day if two consecutive evenings match, or the sunset/daytime day if skipped).
-  Pradosh Kaal window shown is the first 1/5th of the night (sunset to sunset + night/5,
-  approx. 2h 24m at equinox), intersected with the Trayodashi tithi.
+  Pradosh Kaal is the first 1/5th of the night. Observed on the evening where Trayodashi
+  covers the most of it; the window shown is that overlap.
 - Sankashti Chaturthi (Krishna Chaturthi, 1-based 19 / 0-based 18):
   Observed on the day Krishna Chaturthi prevails at moonrise (Chandrodaya-vyapini), taking
   the first day if two consecutive moonrises match, or falling back to sunset/sunrise if skipped
   at moonrise. Shows local moonrise time.
 - Purnima (Shukla 15, 0-based 14):
-  Follows Udaya-tithi (active at sunrise, matching the app's calendar full-moon marker; taking
-  the first day on a two-sunrise overlap, or the evening/moonrise day if skipped at sunrise).
-  Note: Satyanarayana / Purnima Vrat in some regions follows Pradosh/moonrise-vyapini (evening
-  before) when Purnima ends before sunset on the Udaya day. Shows local moonrise time.
+  The fast (Purnima Vrat) is on the day Purnima is running in the afternoon (Aparahna,
+  probed at 70% of daytime). This can be the day before the calendar's full-moon day.
+  Shows local moonrise time.
 """
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -45,8 +41,7 @@ from . import ephem
 from .panchang import _find_change, _tithi_index
 
 FAST_KINDS: tuple[str, ...] = ("ekadashi", "pradosh", "sankashti", "purnima")
-_ARUNODAYA_DAYS = 96.0 / 1440.0
-_PRADOSH_PROBE_DAYS = 36.0 / 1440.0
+_APARAHNA_PART = 0.7  # fraction of daytime
 
 FAST_NAMES: dict[str, dict[str, tuple[str, str]]] = {
     "ekadashi": {
@@ -91,9 +86,7 @@ class _DaySky:
     jd_next_rise: float
     jd_moonrise: float | None
     t_rise: int
-    t_arunodaya: int
     t_set: int
-    t_pradosh: int
     t_moonrise: int | None
 
 
@@ -128,9 +121,7 @@ def _day_sky(day: date, lat: float, lon: float, tz: ZoneInfo) -> _DaySky:
         jd_next_rise=jd_next_rise,
         jd_moonrise=jd_mr,
         t_rise=_tithi_index(jd_rise),
-        t_arunodaya=_tithi_index(jd_rise - _ARUNODAYA_DAYS),
         t_set=_tithi_index(jd_set),
-        t_pradosh=_tithi_index(jd_set + _PRADOSH_PROBE_DAYS),
         t_moonrise=_tithi_index(jd_mr) if jd_mr is not None else None,
     )
 
@@ -190,18 +181,38 @@ def _ekadashi_parana(sky_day: _DaySky, sky_next: _DaySky, target: int, tz: ZoneI
     return FastWindow(start=earliest, end=dw_end_dt)
 
 
-def _pradosh_kaal(sky: _DaySky, target: int, tz: ZoneInfo) -> FastWindow:
-    sunset = ephem.jd_to_datetime(sky.jd_set, tz)
-    next_sunrise = ephem.jd_to_datetime(sky.jd_next_rise, tz)
-    kaal_end = sunset + (next_sunrise - sunset) / 5
-    if sky.t_pradosh == target:
-        tr_start = ephem.jd_to_datetime(_find_start(target, sky.jd_set + _PRADOSH_PROBE_DAYS), tz)
-        tr_end = ephem.jd_to_datetime(_find_change(_tithi_index, sky.jd_set + _PRADOSH_PROBE_DAYS), tz)
-        start = max(sunset, tr_start)
-        end = min(kaal_end, tr_end)
-        if end > start:
-            return FastWindow(start=start, end=end)
-    return FastWindow(start=sunset, end=kaal_end)
+def _tithi_spans(jd_from: float, jd_to: float, targets: tuple[int, ...]):
+    """Yield ``(tithi, start, end)`` for each of ``targets`` starting between the two moments."""
+    t = jd_from
+    while t < jd_to:
+        start = _find_change(_tithi_index, t)
+        tithi = _tithi_index(start + 1e-4)
+        if tithi in targets:
+            yield tithi, start, _find_change(_tithi_index, start + 1e-3)
+        t = start + 0.5  # the shortest tithi is longer than this
+
+
+def _kaal_end(sky: _DaySky) -> float:
+    return sky.jd_set + (sky.jd_next_rise - sky.jd_set) / 5
+
+
+def _pradosh_day(skies: dict[date, _DaySky], start: float, end: float) -> tuple[date, float]:
+    """The evening whose Pradosh Kaal holds most of ``start..end``, and that overlap in days."""
+
+    def overlap(d: date) -> float:
+        return max(0.0, min(end, _kaal_end(skies[d])) - max(start, skies[d].jd_set))
+
+    best = max(skies, key=overlap)
+    if overlap(best) == 0.0:  # tithi fell wholly between two evenings
+        best = next((d for d in skies if skies[d].jd_set >= end), best)
+    return best, overlap(best)
+
+
+def _purnima_day(skies: dict[date, _DaySky], start: float, end: float) -> date | None:
+    for d, sky in skies.items():
+        if start <= sky.jd_rise + _APARAHNA_PART * (sky.jd_set - sky.jd_rise) < end:
+            return d
+    return next((d for d, sky in skies.items() if sky.jd_next_rise > start), None)
 
 
 def _make_fast(kind: str, day: date, paksha: str, **kwargs) -> FastDay:
@@ -230,42 +241,37 @@ def upcoming_fasts(
     out: list[FastDay] = []
 
     if "ekadashi" in selected:
-        candidates: set[tuple[date, int]] = set()
         for i in range(1, len(days) - 1):
-            d, d_next = days[i], days[i + 1]
-            t_r, t_r_next = skies[d].t_rise, skies[d_next].t_rise
+            prev_d, d, next_d = days[i - 1], days[i], days[i + 1]
+            t_r, t_r_next = skies[d].t_rise, skies[next_d].t_rise
             for target in (10, 25):
                 if t_r == target:
-                    candidates.add((d, target))
-                elif t_r != target and t_r_next != target:
+                    if t_r_next == target:
+                        continue  # covers two sunrises: the second day is taken
+                    second = skies[prev_d].t_rise == target
+                    dwadashi_at_sunrise = t_r_next == target + 1
+                    day = d if second or dwadashi_at_sunrise else prev_d
+                else:
                     span = (t_r_next - t_r) % 30
-                    if span >= 2 and 0 < ((target - t_r) % 30) < span:
-                        candidates.add((d, target))
-        for d, target in sorted(candidates):
-            if (d + timedelta(days=1), target) in candidates and skies[d].t_arunodaya != target:
-                continue  # Dashami-viddha at Arunodaya when covering two sunrises -> next day
-            if (d - timedelta(days=1), target) in candidates and skies[d - timedelta(days=1)].t_arunodaya == target:
-                continue  # Previous sunrise was pure at Arunodaya -> Smarta keeps first day
-            if first <= d <= last:
-                paksha = "shukla" if target == 10 else "krishna"
-                parana = _ekadashi_parana(skies[d], skies[d + timedelta(days=1)], target, tz)
-                out.append(_make_fast("ekadashi", d, paksha, parana=parana))
+                    if t_r_next == target or not 0 < (target - t_r) % 30 < span:
+                        continue
+                    day = d  # no sunrise falls in Ekadashi
+                if first <= day <= last:
+                    paksha = "shukla" if target == 10 else "krishna"
+                    parana = _ekadashi_parana(skies[day], skies[day + timedelta(days=1)], target, tz)
+                    out.append(_make_fast("ekadashi", day, paksha, parana=parana))
+
+    jd_from, jd_to = skies[scan_start].jd_rise, skies[scan_end].jd_rise
 
     if "pradosh" in selected:
-        pr_primary = {(d, skies[d].t_pradosh) for d in days[1:-1] if skies[d].t_pradosh in (12, 27)}
-        for i in range(1, len(days) - 1):
-            d = days[i]
-            for target in (12, 27):
-                picked = False
-                if (d, target) in pr_primary:
-                    picked = (d - timedelta(days=1), target) not in pr_primary
-                else:
-                    tp, tc = skies[days[i - 1]].t_pradosh, skies[d].t_pradosh
-                    span = (tc - tp) % 30
-                    picked = span >= 2 and 0 < ((target - tp) % 30) < span
-                if picked and first <= d <= last:
-                    paksha = "shukla" if target == 12 else "krishna"
-                    out.append(_make_fast("pradosh", d, paksha, pradosh_kaal=_pradosh_kaal(skies[d], target, tz)))
+        for target, start, end in _tithi_spans(jd_from, jd_to, (12, 27)):
+            d, shared = _pradosh_day(skies, start, end)
+            if first <= d <= last:
+                sky = skies[d]
+                window = (max(start, sky.jd_set), min(end, _kaal_end(sky))) if shared else (sky.jd_set, _kaal_end(sky))
+                paksha = "shukla" if target == 12 else "krishna"
+                kaal = FastWindow(*(ephem.jd_to_datetime(jd, tz) for jd in window))
+                out.append(_make_fast("pradosh", d, paksha, pradosh_kaal=kaal))
 
     if "sankashti" in selected:
         sk_primary = {d for d in days[1:-1] if skies[d].t_moonrise == 18}
@@ -283,16 +289,9 @@ def upcoming_fasts(
                 out.append(_make_fast("sankashti", d, "krishna", moonrise=mr_dt))
 
     if "purnima" in selected:
-        pu_primary = {d for d in days[1:-1] if skies[d].t_rise == 14}
-        for i in range(1, len(days) - 1):
-            d, prev_d = days[i], days[i - 1]
-            if d in pu_primary:
-                picked = prev_d not in pu_primary
-            else:
-                has_t = skies[d].t_set == 14 or skies[d].t_moonrise == 14
-                prev_t = skies[prev_d].t_set == 14 or skies[prev_d].t_moonrise == 14
-                picked = has_t and not prev_t and prev_d not in pu_primary and (d + timedelta(days=1)) not in pu_primary
-            if picked and first <= d <= last:
+        for _, start, end in _tithi_spans(jd_from, jd_to, (14,)):
+            d = _purnima_day(skies, start, end)
+            if d is not None and first <= d <= last:
                 mr_jd = skies[d].jd_moonrise
                 mr_dt = ephem.jd_to_datetime(mr_jd, tz) if mr_jd is not None else None
                 out.append(_make_fast("purnima", d, "shukla", moonrise=mr_dt))
