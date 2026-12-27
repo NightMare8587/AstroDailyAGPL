@@ -304,17 +304,34 @@ def test_a_written_horoscope_saved_during_a_subscription_shows_only_the_opening_
 
 
 def test_month_for_a_free_account_locks_the_days_after_tomorrow(api, paywall):
+    from astrodaily.horoscope import rules
     h = login(api)
     profile(api, h)
     t = today()
     r = api.get("/v1/me/horoscope/month", headers=h, params={"month": f"{t.year}-{t.month:02d}"}).json()
     by_day = {date.fromisoformat(d["date"]): d for d in r["days"]}
     for day, d in by_day.items():
+        expected_special = rules.SPECIAL_TITHI_DAYS[d["tithi"]][0] if d["tithi"] in rules.SPECIAL_TITHI_DAYS else None
+        assert d["special"] == expected_special
         if day > t + timedelta(days=1):
             assert d["locked"] is True and d["score"] == 0 and d["tithi"] >= 1 and d["tithi_name"]["en"]
-            assert d["special"] is None
         else:
             assert d["locked"] is False and 1 <= d["score"] <= 5
+
+
+def test_locked_days_carry_special_tithi_without_score(api, paywall):
+    from astrodaily.horoscope import rules
+    h = login(api)
+    profile(api, h)
+    r = api.get("/v1/me/horoscope/month", headers=h, params={"month": "2027-11"}).json()
+    days = r["days"]
+    assert all(d["locked"] is True and d["score"] == 0 for d in days)
+    specials = [d for d in days if d["special"] is not None]
+    assert any(d["special"] == "special_ekadashi" for d in specials)
+    assert any(d["special"] == "special_purnima" for d in specials)
+    for d in days:
+        expected = rules.SPECIAL_TITHI_DAYS[d["tithi"]][0] if d["tithi"] in rules.SPECIAL_TITHI_DAYS else None
+        assert d["special"] == expected and d["score"] == 0 and d["locked"] is True
 
 
 def test_month_for_a_premium_account_has_no_locks(api, fake_store, paywall):

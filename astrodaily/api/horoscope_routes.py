@@ -331,21 +331,20 @@ def my_calendar(
     for n in range((last - first).days):
         day = first + timedelta(days=n)
         if not premium and day > free_until:
-            # Locked: no personal score, but the tithi and festivals are the same for everyone.
+            # Locked: no personal score, but the tithi, special day and festivals are the same for everyone.
             pan = _compute(compute_panchang, day, loc.latitude, loc.longitude, loc.timezone)
             t = pan["tithi"]
-            days.append(CalendarDayOut(
-                date=day, score=0, locked=True, tithi=t.number, tithi_name=Named(en=t.en, hi=t.hi),
-                paksha=t.extra["paksha"], moon="full" if t.number == 15 else "new" if t.number == 30 else None,
-                special=None, festivals=[Named(en=f.en, hi=f.hi) for f in fest.get(day, [])]))
-            continue
-        core = _compute(service.personal_card_core, p, day, loc.latitude, loc.longitude, loc.timezone)
-        tithi = core["panchang"]["tithi"]
-        num = tithi["number"]
+            score, locked = 0, True
+            num, tithi_en, tithi_hi, paksha = t.number, t.en, t.hi, t.extra["paksha"]
+        else:
+            core = _compute(service.personal_card_core, p, day, loc.latitude, loc.longitude, loc.timezone)
+            tithi = core["panchang"]["tithi"]
+            score, locked = core["score"], False
+            num, tithi_en, tithi_hi, paksha = tithi["number"], tithi["en"], tithi["hi"], tithi["paksha"]
         special = rules.SPECIAL_TITHI_DAYS[num][0] if num in rules.SPECIAL_TITHI_DAYS else None
         days.append(CalendarDayOut(
-            date=day, score=core["score"], tithi=num, tithi_name=Named(en=tithi["en"], hi=tithi["hi"]),
-            paksha=tithi["paksha"], moon="full" if num == 15 else "new" if num == 30 else None, special=special,
+            date=day, score=score, locked=locked, tithi=num, tithi_name=Named(en=tithi_en, hi=tithi_hi),
+            paksha=paksha, moon="full" if num == 15 else "new" if num == 30 else None, special=special,
             festivals=[Named(en=f.en, hi=f.hi) for f in fest.get(day, [])]))
     return CalendarOut(month=month, timezone=loc.timezone, days=days)
 
