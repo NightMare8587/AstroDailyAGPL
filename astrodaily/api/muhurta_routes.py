@@ -1,4 +1,4 @@
-"""Good days and times for a task (muhurta). A paying feature."""
+"""Good days and times for a task (muhurta), with a fixed free preview."""
 from datetime import date as date_type
 from datetime import datetime, timedelta
 from typing import Literal
@@ -23,6 +23,7 @@ router = APIRouter(prefix="/v1", tags=["muhurta"], dependencies=[Depends(limit("
 TaskId = Literal["travel", "business", "vehicle", "housewarming", "property", "marriage", "celebration", "job", "study"]
 Direction = Literal["east", "south", "west", "north"]
 MAX_DAYS = 62
+PREVIEW_DAYS = 30
 
 
 class ReasonOut(BaseModel):
@@ -88,6 +89,20 @@ class MuhurtaOut(BaseModel):
     timezone: str
     tara_applied: bool
     days: list[DayOut]
+
+
+class PreviewDateOut(BaseModel):
+    date: date_type
+    rating: Literal["good"]
+
+
+class MuhurtaPreviewOut(BaseModel):
+    first: DayOut | None
+    second: PreviewDateOut | None
+    best_ahead: bool
+    more_count: int
+    timezone: str
+    tara_applied: bool
 
 
 def _day_out(d: muhurta.MuhurtaDay) -> DayOut:
@@ -156,6 +171,33 @@ def my_muhurta(
     nak = _birth_nakshatra(user, task)
     result = _compute(muhurta.evaluate_range, task, first, days, loc.latitude, loc.longitude, loc.timezone, direction, nak)
     return MuhurtaOut(task=task, timezone=loc.timezone, tara_applied=nak is not None, days=[_day_out(d) for d in result])
+
+
+@router.get("/me/muhurta/preview", response_model=MuhurtaPreviewOut)
+def my_muhurta_preview(
+    task: TaskId, place_id: int | None = None, direction: Direction | None = None,
+    user: User = Depends(require_consent), db: Session = Depends(get_db),
+) -> MuhurtaPreviewOut:
+    """Show only the first favourable day in full, and the next ordinary good date."""
+    loc = _where(db, user, place_id)
+    today = service.today_in(loc.timezone)
+    check_date("start", today)
+    check_date("end", today + timedelta(days=PREVIEW_DAYS - 1))
+    nak = _birth_nakshatra(user, task)
+    days = _compute(muhurta.evaluate_range, task, today, PREVIEW_DAYS,
+                    loc.latitude, loc.longitude, loc.timezone, direction, nak)
+    favourable = [day for day in days if day.rating in ("good", "best")]
+    first = favourable[0] if favourable else None
+    remaining = favourable[1:]
+    second = next((day for day in remaining if day.rating == "good"), None)
+    return MuhurtaPreviewOut(
+        first=_day_out(first) if first is not None else None,
+        second=PreviewDateOut(date=second.date, rating="good") if second is not None else None,
+        best_ahead=any(day.rating == "best" for day in remaining),
+        more_count=len(remaining) - int(second is not None),
+        timezone=loc.timezone,
+        tara_applied=nak is not None,
+    )
 
 
 # ---------------------------------------------------------------- pick a date: is it a good day for this?

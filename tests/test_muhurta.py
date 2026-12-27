@@ -1,5 +1,6 @@
 """Good days and times for a task. The rules are a draft (docs/muhurta.md); these tests check the engine keeps to them."""
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -7,6 +8,8 @@ from astrodaily.calc import muhurta
 from astrodaily.calc.muhurta import TASKS, evaluate_day, evaluate_range
 from astrodaily.calc import ephem
 from astrodaily.calc.panchang import compute_panchang
+from astrodaily.horoscope import service
+from astrodaily.models import Place
 from test_billing import api, buy, fake_store, paywall  # noqa: F401  (fixtures)
 from test_daily_text import login, profile
 
@@ -206,6 +209,102 @@ def test_muhurta_is_for_paying_accounts(api, fake_store, paywall):
     assert day["windows"][0]["reasons"][0]["hi"]
     avoided = next(x for x in d["days"] if x["rating"] == "avoid")
     assert avoided["avoid"] and not avoided["windows"]
+
+
+def preview(api, h, **params):
+    return api.get("/v1/me/muhurta/preview", headers=h, params=params)
+
+
+@pytest.mark.parametrize("premium", [False, True])
+def test_preview_is_fixed_to_the_event_place_and_never_exposes_hidden_times_or_best_dates(
+    api, fake_store, paywall, monkeypatch, premium,
+):
+    h = login(api)
+    profile(api, h)
+    if premium:
+        assert buy(api, h).status_code == 200
+    else:
+        assert get(api, h, task="travel").status_code == 402
+        assert api.get("/v1/me/muhurta/day", headers=h, params={"task": "travel"}).status_code == 402
+
+    with api.session_factory() as db:
+        db.add(Place(id=6167865, name="Toronto", country_code="CA", latitude=43.7, longitude=-79.4,
+                     timezone="America/Toronto"))
+        db.commit()
+    today = date(2026, 12, 5)
+    zones = []
+
+    def today_at(zone):
+        zones.append(zone)
+        return today
+
+    def range_at(task, first, days, lat, lon, zone, direction, nak):
+        assert (task, first, days, lat, lon, zone, direction) == (
+            "travel", today, 30, 43.7, -79.4, "America/Toronto", "south",
+        )
+        assert nak is not None and 0 <= nak < 27
+        ratings = {1: "good", 2: "best", 4: "good", 29: "best"}
+        result = []
+        for offset in range(days):
+            day = first + timedelta(days=offset)
+            start = datetime(day.year, day.month, day.day, 10, offset, tzinfo=ZoneInfo(zone))
+            reason = muhurta.Reason(f"Reason {offset}", f"कारण {offset}")
+            result.append(muhurta.MuhurtaDay(
+                day, ratings.get(offset, "okay"),
+                [muhurta.MuhurtaWindow(start, start + timedelta(hours=1), 2, [reason])],
+            ))
+        return result
+
+    monkeypatch.setattr(service, "today_in", today_at)
+    monkeypatch.setattr(muhurta, "evaluate_range", range_at)
+    response = preview(api, h, task="travel", place_id=6167865, direction="south",
+                       start="2027-01-01", days=1)
+    assert response.status_code == 200, response.text
+    assert zones == ["America/Toronto"]
+    assert response.json() == {
+        "first": {
+            "date": "2026-12-06", "rating": "good", "avoid": [],
+            "windows": [{"start": "2026-12-06T10:01:00-05:00", "end": "2026-12-06T11:01:00-05:00",
+                         "score": 2, "reasons": [{"en": "Reason 1", "hi": "कारण 1"}]}],
+        },
+        "second": {"date": "2026-12-09", "rating": "good"},
+        "best_ahead": True, "more_count": 2, "timezone": "America/Toronto", "tara_applied": True,
+    }
+
+
+@pytest.mark.parametrize("ratings,best_ahead,more_count", [
+    ([], False, 0),
+    (["best"], False, 0),
+    (["best", "best"], True, 1),
+])
+def test_preview_accepts_no_good_days_or_only_best_days(api, monkeypatch, ratings, best_ahead, more_count):
+    h = login(api)
+    profile(api, h)
+
+    def range_at(task, first, days, lat, lon, zone, direction, nak):
+        return [muhurta.MuhurtaDay(first + timedelta(days=i), ratings[i] if i < len(ratings) else "okay")
+                for i in range(days)]
+
+    monkeypatch.setattr(muhurta, "evaluate_range", range_at)
+    response = preview(api, h, task="vehicle")
+    assert response.status_code == 200
+    value = response.json()
+    assert (value["first"]["rating"] if value["first"] else None) == (ratings[0] if ratings else None)
+    assert value["second"] is None
+    assert value["best_ahead"] is best_ahead
+    assert value["more_count"] == more_count
+    assert value["tara_applied"] is False
+
+
+def test_preview_requires_consent_and_validates_task_direction_and_place(api):
+    assert preview(api, {}, task="travel").status_code == 401
+    h = login(api, consent=False)
+    assert preview(api, h, task="travel").status_code == 403
+    h = login(api)
+    profile(api, h)
+    assert preview(api, h, task="unknown").status_code == 422
+    assert preview(api, h, task="travel", direction="up").status_code == 422
+    assert preview(api, h, task="travel", place_id=1).status_code == 404
 
 
 def test_bad_input_and_no_login(api, fake_store):
