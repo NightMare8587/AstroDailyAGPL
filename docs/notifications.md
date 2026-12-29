@@ -67,6 +67,11 @@ curl -X POST https://<backend>/v1/admin/push -H "X-Admin-Key: $KEY" -H "Content-
 - Title up to 100 characters, body up to 500. The payload is `type: custom` and the `click_action`.
 - The same thing as a script, from inside the service: `python -m astrodaily.tools.send_push --title ... --body ... --click-action sounds --email me@example.com [--dry-run]`.
 
+## Accounts behind the hard paywall
+While an account is locked (`billing/paywall.py`) the daily reminder, extras and Dhruv's own messages are skipped: a tap would
+only reach the paywall. The one message left is the "saw Premium, did not buy" offer (next day 19:00, usual caps), which
+then says what is waiting, for example "Your dates for the job are waiting."
+
 ## The extra messages (`notify/extras.py`)
 One switch (`extras_enabled`, on by default; "Tips and reminders" in the Me tab). At most ONE extra goes to a person per
 local day; the most important one that applies is chosen, then sent at its own time:

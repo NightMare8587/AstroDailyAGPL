@@ -57,6 +57,20 @@ be on in production with real users.** The default is `none`: purchases are refu
   `GOOGLE_PLAY_RTDN_AUDIENCE`, `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT`.
 - **No trial** is read from Google for now (`trial` is always false).
 
+## The hard paywall for new accounts (`HARD_PAYWALL_FROM`; off by default)
+Set it to an ISO time (`2027-01-15T00:00:00Z`) and accounts created at or after that moment get one free answer from Dhruv
+(`/v1/me/decision`, words in `horoscope/decision.py`) and then need a trial or subscription. Older accounts and anyone with a
+running subscription are never locked. Empty it to unlock everybody at once.
+- `GET /v1/me` says `hard_paywall` (applies to this account) and `locked` (right now). Both are false while it is off.
+- The refusals (`402 premium_required`, `billing/paywall.py`, wired in `main.py`) start for an account when an app that knows
+  the screens first calls `GET /v1/me/decision`. An app from before the paywall never does, so it keeps working.
+- **The clip** (`PAYWALL_VIDEO`; empty = none): `builtin` plays `astrodaily/content/paywall-20s-hi.mp4`, served publicly at
+  `/v1/media/paywall-20s-hi.mp4`; an `https://` address plays that file instead. `GET /v1/plans` hands the app the address and
+  the timed captions (`paywall_video`), so neither needs an app update. Captions: `content/paywall_video.json`, or
+  `PAYWALL_VIDEO_CAPTIONS` (JSON), which another address needs if it is to have any.
+- The free answer is stored once per account (`decision_answers`). The dates are not stored and not sent while locked: `when`
+  is null until the account has paid, then it is worked out with the muhurta rules on every request.
+
 ## To go live (needs you)
 1. Play Console: create the app, then one subscription `premium` with two base plans whose ids are exactly `monthly`
    (49 rupees, monthly renewal) and `yearly` (399 rupees, yearly renewal). Activate both.

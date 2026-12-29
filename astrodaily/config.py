@@ -1,7 +1,8 @@
 """Backend configuration, read from environment variables (see .env.example)."""
+from datetime import datetime
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
@@ -45,6 +46,14 @@ class Settings(BaseSettings):
     notify_max_late_minutes: int = 180
     offers_live: bool = False  # turn on after the app has the Offers switch
     offer_trial_live: bool = False  # turn on after Google Play makes the trial available
+
+    # The hard paywall for NEW accounts (HARD_PAYWALL_FROM, an ISO time such as 2027-01-15T00:00:00Z). Accounts created at or
+    # after it get one free answer and then need a subscription; older accounts never do. Unset: off for everyone.
+    hard_paywall_from: datetime | None = None
+    # The clip on that paywall (PAYWALL_VIDEO): empty = none, "builtin" = the file in content/, or an https address.
+    paywall_video: str = ""
+    # Its captions as JSON, [{"from": 0.3, "to": 2.3, "text": "..."}]. Empty: those of the built-in clip, none for another address.
+    paywall_video_captions: str = ""
 
     # Subscriptions. "none": purchases are refused; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"
@@ -98,6 +107,11 @@ class Settings(BaseSettings):
     # Header holding the real client IP, set by the platform's proxy. Railway overwrites any value the
     # client sends in X-Real-IP, so it is safe to trust there. Default: x-real-ip in production, none locally.
     client_ip_header: str | None = None
+
+    @field_validator("hard_paywall_from", mode="before")
+    @classmethod
+    def _empty_is_off(cls, v: object) -> object:
+        return None if isinstance(v, str) and not v.strip() else v
 
     def ip_header(self) -> str | None:
         if self.client_ip_header is not None:

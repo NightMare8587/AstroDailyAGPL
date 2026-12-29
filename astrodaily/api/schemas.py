@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ..billing import paywall
 from ..models import Place, User
 
 
@@ -40,6 +41,9 @@ class UserOut(BaseModel):
     language: str
     consent_version: str | None
     home_place: PlaceOut | None = None
+    # The hard paywall for new accounts: whether it applies to this account, and whether it is locked right now.
+    hard_paywall: bool = False
+    locked: bool = False
 
     @classmethod
     def from_user(cls, user: User) -> "UserOut":
@@ -48,7 +52,8 @@ class UserOut(BaseModel):
                    onboarded=bool(user.first_name and user.last_name and user.date_of_birth and user.profiles),
                    picture_url=user.picture_url,
                    language=user.language, consent_version=user.consent_version,
-                   home_place=PlaceOut.from_place(user.home_place) if user.home_place else None)
+                   home_place=PlaceOut.from_place(user.home_place) if user.home_place else None,
+                   hard_paywall=paywall.applies(user), locked=paywall.is_locked(user))
 
 
 class TokenOut(BaseModel):

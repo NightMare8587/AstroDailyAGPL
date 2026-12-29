@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..billing import paywall
 from ..chat.context import day_location
 from ..chat.llm import LlmClient, LlmError
 from ..config import get_settings
@@ -40,7 +41,7 @@ def _work(db: Session, now: datetime, days: int) -> list[tuple]:
     items = []
     for uid in active_user_ids(db, now, days):
         user = db.get(User, uid)
-        if user is None or user.consented_at is None:
+        if user is None or user.consented_at is None or paywall.enforced(user, now):
             continue
         profile = primary_profile(user)
         if profile is None:

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..billing import service
+from ..billing.paywall_video import PaywallVideo, paywall_video
 from ..billing.plans import get_plans
 from ..billing.verify import BillingNotConfigured, InvalidPurchase, StoreUnavailable, get_verifier, utc_now
 from ..config import get_settings
@@ -28,6 +29,7 @@ class PlanOut(BaseModel):
 class PlansOut(BaseModel):
     provider: str  # "none" (nothing on sale), "fake" (test store) or "google"
     plans: list[PlanOut]
+    paywall_video: PaywallVideo | None = None  # the clip on the hard paywall; none = shown without one
 
 
 class SubscriptionOut(BaseModel):
@@ -57,7 +59,8 @@ def subscription_out(user: User) -> SubscriptionOut:
 def plans() -> PlansOut:
     return PlansOut(provider=get_settings().billing_provider,
                     plans=[PlanOut(id=p.id, period_days=p.period_days, price_inr=p.price_inr, trial_days=p.trial_days)
-                           for p in get_plans().values()])
+                           for p in get_plans().values()],
+                    paywall_video=paywall_video())
 
 
 @router.get("/v1/me/subscription", response_model=SubscriptionOut)

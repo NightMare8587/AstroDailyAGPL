@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..billing import paywall
 from ..billing.service import is_premium
 from ..chat import dhruv
 from ..config import get_settings
@@ -114,6 +115,9 @@ def deliver_reminder(db: Session, sender: Sender, out: RunResult, user: User, pr
                      *, legacy_due: bool = True, dhruv_due: bool = True, dry_run: bool = False,
                      scheduled_day: date | None = None) -> None:
     """Claim legacy and Dhruv deliveries independently so retries and quiet hours stay per device."""
+    if paywall.enforced(user):  # these messages open screens (and a chat) that a locked account cannot use
+        out.skipped += 1
+        return
     today = local_now.date()
     push = None
     results = []

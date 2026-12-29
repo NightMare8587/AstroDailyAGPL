@@ -39,6 +39,9 @@ class User(Base):
     # Widget and notification ask tokens issued before this moment are refused (set on sign-out).
     widget_tokens_revoked_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # When an app that knows the hard paywall first opened it for this account (see billing/paywall.py).
+    paywall_gated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # The user's home city, picked once from place search. Cleared automatically if the place is removed.
     home_place_id: Mapped[int | None] = mapped_column(
         ForeignKey("places.id", ondelete="SET NULL"), nullable=True
@@ -74,6 +77,8 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", order_by="ChatReport.created_at"
     )
     subscriptions: Mapped[list["Subscription"]] = relationship(cascade="all, delete-orphan")
+    decision_answer: Mapped["DecisionAnswer | None"] = relationship(
+        back_populates="user", cascade="all, delete-orphan", uselist=False)
 
 
 class RefreshToken(Base):
@@ -485,6 +490,23 @@ class ChatReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     user: Mapped[User] = relationship(back_populates="chat_reports")
+
+
+class DecisionAnswer(Base):
+    """The one free answer of an account behind the hard paywall ("What are you deciding?"). Personal data: deleted with
+    the account and included in the export. The locked dates are never stored here; they are worked out once paid for."""
+    __tablename__ = "decision_answers"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_decision_answer_user"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    choice: Mapped[str] = mapped_column(String(12))  # marriage | job | money | date
+    task: Mapped[str | None] = mapped_column(String(16), nullable=True)   # what the date is for (choice "date")
+    event_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # the date asked about (choice "date")
+    texts: Mapped[dict] = mapped_column(JSON)  # question, messages and when_line, each in English and Hindi
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(back_populates="decision_answer")
 
 
 def primary_profile(user: "User") -> "BirthProfile | None":

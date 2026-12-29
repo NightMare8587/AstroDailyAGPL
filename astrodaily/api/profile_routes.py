@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
+from ..billing import paywall
 from ..config import get_settings
 from ..db import get_db
 from ..calc import moonsign
@@ -196,7 +197,7 @@ def delete_profile(profile_id: uuid.UUID, user: User = Depends(require_consent),
     db.commit()
 
 
-@router.get("/{profile_id}/kundli", response_model=KundliOut)
+@router.get("/{profile_id}/kundli", response_model=KundliOut, dependencies=[Depends(paywall.gate)])
 def profile_kundli(
     profile_id: uuid.UUID,
     node: Literal["mean", "true"] = "mean",
@@ -303,6 +304,14 @@ class ChatReportExport(BaseModel):
     created_at: datetime
 
 
+class DecisionAnswerExport(BaseModel):
+    choice: str
+    task: str | None = None
+    date: date_type | None = None
+    texts: dict
+    created_at: datetime
+
+
 class ExportOut(BaseModel):
     account: UserOut
     consented_at: datetime | None
@@ -317,11 +326,13 @@ class ExportOut(BaseModel):
     love_readings: list[LoveReadingExport] = []
     planet_cards: list[PlanetCardsExport] = []
     match_summaries: list[MatchSummaryExport] = []
+    decision_answer: DecisionAnswerExport | None = None
 
 
 @export_router.get("/export", response_model=ExportOut)
 def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
     """Everything we hold about the signed-in user, in one response."""
+    d = user.decision_answer
     return ExportOut(account=UserOut.from_user(user), consented_at=user.consented_at,
                      paywall_seen_at=user.paywall_seen_at,
                      profiles=[ProfileOut.from_profile(p) for p in user.profiles],
@@ -344,7 +355,9 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                      planet_cards=[PlanetCardsExport(date=c.local_date, lang=c.lang, texts=c.texts, created_at=c.created_at)
                                    for c in user.planet_cards],
                      match_summaries=[MatchSummaryExport(lang=m.lang, text=m.text, created_at=m.created_at)
-                                      for m in user.match_summaries])
+                                      for m in user.match_summaries],
+                     decision_answer=DecisionAnswerExport(choice=d.choice, task=d.task, date=d.event_date, texts=d.texts,
+                                                          created_at=d.created_at) if d else None)
 
 
 def _notifications_export(user: User) -> NotificationExport | None:

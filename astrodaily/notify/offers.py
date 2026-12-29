@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from ..billing import paywall
 from ..billing.service import aware, is_premium
 from ..chat.service import USAGE_WINDOW
 from ..config import Settings, get_settings
@@ -35,6 +36,14 @@ BODIES = {
            "इस हफ़्ते एक दिन आपके लिए ख़ास है। देखें कौन सा।"),
 }
 
+# For an account behind the hard paywall, the "saw Premium, did not buy" message is about what it asked.
+WAITING = {
+    "marriage": ("Your dates for the wedding are waiting.", "शादी के लिए आपकी तारीखें तैयार हैं।"),
+    "job": ("Your dates for the job are waiting.", "नौकरी के लिए आपकी तारीखें तैयार हैं।"),
+    "money": ("Your dates to buy or sign are waiting.", "खरीदने या सौदा करने की आपकी तारीखें तैयार हैं।"),
+    "date": ("Your best dates are waiting.", "आपकी सबसे अच्छी तारीखें तैयार हैं।"),
+}
+
 
 def offers_enabled(user: User) -> bool:
     prefs = user.notification_prefs
@@ -56,7 +65,10 @@ def has_week_delivery(db: Session, user: User, day: date, kind: str) -> bool:
 def _push(kind: str, user: User, trial_live: bool) -> Push:
     hi = user.language == "hi"
     body = BODIES[kind][hi]
-    if trial_live and kind != TRIAL and not user.subscriptions:
+    answer = user.decision_answer
+    if kind == ABANDON and answer is not None and paywall.enforced(user):
+        body = WAITING[answer.choice][hi]
+    elif trial_live and kind != TRIAL and not user.subscriptions:
         body += (" देखें कि क्या मुफ़्त ट्रायल उपलब्ध है।" if hi else " See if a free trial is available.")
     return Push("AstroDaily प्रीमियम" if hi else "AstroDaily Premium", body,
                 {"type": kind, "campaign": kind, "click_action": "premium"})
@@ -109,6 +121,8 @@ def _campaign(db: Session, user: User, local_now: datetime, settings: Settings,
         if _due(local_now, followup_day, time(19), max_late) and not any(
                 aware(sub.created_at) >= seen for sub in user.subscriptions):
             return ABANDON
+    if paywall.enforced(user):
+        return None  # the other offers speak of screens a locked account does not have
     if settings.offer_trial_live and not user.subscriptions:
         day_three = aware(user.created_at).astimezone(local_now.tzinfo).date() + timedelta(days=3)
         if _due(local_now, day_three, time(11), max_late) and not db.scalar(select(NotificationLog.id).where(
