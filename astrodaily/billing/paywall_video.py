@@ -1,6 +1,8 @@
 """The clip on the hard paywall. Its address and captions go out with `/v1/plans`, so both can change without an app update."""
+import hashlib
 import json
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
@@ -11,7 +13,6 @@ log = logging.getLogger(__name__)
 
 FILE = Path(__file__).resolve().parent.parent / "content" / "paywall-20s-hi.mp4"
 CAPTIONS = FILE.with_name("paywall_video.json")
-# The file's name is in the path: a new clip gets a new address, so no cache can serve the old one.
 PATH = f"/v1/media/{FILE.name}"
 
 
@@ -19,6 +20,11 @@ class Caption(BaseModel):
     start: float = Field(alias="from", serialization_alias="from", ge=0)  # seconds
     end: float = Field(alias="to", serialization_alias="to", gt=0)
     text: str
+
+
+@lru_cache
+def _fingerprint(file: Path) -> str:
+    return hashlib.sha256(file.read_bytes()).hexdigest()[:8]
 
 
 class PaywallVideo(BaseModel):
@@ -51,4 +57,5 @@ def paywall_video() -> PaywallVideo | None:
     except (OSError, ValueError, ValidationError):
         log.error("paywall video captions could not be read")
         captions = []
-    return PaywallVideo(url=PATH if own else chosen, captions=captions)
+    # The app keeps the clip by its address: the fingerprint changes it when the file changes, even under the same name.
+    return PaywallVideo(url=f"{PATH}?v={_fingerprint(FILE)}" if own else chosen, captions=captions)
