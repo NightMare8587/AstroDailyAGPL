@@ -55,7 +55,8 @@ class Settings(BaseSettings):
     # Its captions as JSON, [{"from": 0.3, "to": 2.3, "text": "..."}]. Empty: those of the built-in clip, none for another address.
     paywall_video_captions: str = ""
 
-    # Subscriptions. "none": purchases are refused; "fake": a stand-in store for testing (never with real users).
+    # Subscriptions: which one gateway sells. "none": purchases are refused; "google": Google Play; "razorpay": Razorpay
+    # auto-pay, offered only to apps that can open it; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"
     # Google Play (BILLING_PROVIDER=google): the app's package name, the service-account JSON (as one string) that may read
     # purchases in the Play Developer API, and how Google's real-time notifications (Pub/Sub push) are checked: the public
@@ -64,6 +65,25 @@ class Settings(BaseSettings):
     google_play_service_account_json: str | None = None
     google_play_rtdn_audience: str | None = None
     google_play_rtdn_service_account: str | None = None
+    # Razorpay: API keys, the webhook's secret and the plan ids made in the Razorpay dashboard. The first payment is
+    # RAZORPAY_TRIAL_PAISE (100 = ₹1), the plan amount is charged RAZORPAY_TRIAL_HOURS later, and access runs
+    # RAZORPAY_GRACE_HOURS past a charge date while the bank takes the money.
+    # The names without TEST are the live keys. RAZORPAY_TEST_USERS (e-mails, comma separated) always get Razorpay with the
+    # TEST keys and plans, whatever BILLING_PROVIDER says: no real money, for trying it on the live server.
+    razorpay_test_users: str = ""
+    razorpay_test_key_id: str | None = None
+    razorpay_test_key_secret: str | None = None
+    razorpay_test_webhook_secret: str | None = None
+    razorpay_test_plan_id_monthly: str | None = None
+    razorpay_test_plan_id_yearly: str | None = None
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+    razorpay_webhook_secret: str | None = None
+    razorpay_plan_id_monthly: str | None = None
+    razorpay_plan_id_yearly: str | None = None
+    razorpay_trial_paise: int = Field(100, ge=100)
+    razorpay_trial_hours: int = Field(24, ge=1)
+    razorpay_grace_hours: int = Field(24, ge=0)
     # What the plans cost, in rupees (PLAN_MONTHLY_PRICE_INR, PLAN_YEARLY_PRICE_INR, PLAN_TRIAL_DAYS). With Google Play the
     # store's own price is what is charged; these are what the app shows and what was agreed.
     plan_monthly_price_inr: int = Field(49, ge=1)

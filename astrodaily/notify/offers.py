@@ -68,7 +68,7 @@ def _push(kind: str, user: User, trial_live: bool) -> Push:
     answer = user.decision_answer
     if kind == ABANDON and answer is not None and paywall.enforced(user):
         body = WAITING[answer.choice][hi]
-    elif trial_live and kind != TRIAL and not user.subscriptions:
+    elif trial_live and kind != TRIAL and not user.subscriptions and get_settings().billing_provider != "razorpay":
         body += (" देखें कि क्या मुफ़्त ट्रायल उपलब्ध है।" if hi else " See if a free trial is available.")
     return Push("AstroDaily प्रीमियम" if hi else "AstroDaily Premium", body,
                 {"type": kind, "campaign": kind, "click_action": "premium"})

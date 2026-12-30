@@ -58,7 +58,7 @@ def get_verifier() -> Verifier:
     provider = get_settings().billing_provider
     if provider == "fake":
         return FakeVerifier()
-    if provider == "google":
+    if provider in ("google", "razorpay"):  # Razorpay has its own check; a Play purchase made earlier is still Play's
         from .google_play import GoogleVerifier
         return GoogleVerifier()
     raise BillingNotConfigured

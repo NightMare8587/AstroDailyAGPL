@@ -16,6 +16,7 @@ from .api.planet_card_routes import router as planet_card_router
 from .api.sky_routes import router as sky_router
 from .api.sound_routes import router as sound_router
 from .api.google_billing_routes import router as google_billing_router
+from .api.razorpay_routes import router as razorpay_router
 from .api.widget_routes import card_router as widget_card_router, token_router as widget_token_router
 from .api.horoscope_routes import feedback_router, me_router as horoscope_me_router
 from .api.horoscope_routes import profile_router as horoscope_profile_router
@@ -69,6 +70,7 @@ app.include_router(widget_card_router, dependencies=paid)
 app.include_router(horoscope_me_router, dependencies=paid)
 app.include_router(sound_router)
 app.include_router(google_billing_router)
+app.include_router(razorpay_router)
 app.include_router(admin_router)
 app.include_router(sky_router, dependencies=paid)
 app.include_router(fast_router, dependencies=paid)

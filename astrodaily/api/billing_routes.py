@@ -2,12 +2,12 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from ..auth.deps import get_current_user
-from ..billing import service
+from ..auth.deps import get_current_user, get_optional_user
+from ..billing import razorpay, service
 from ..billing.paywall_video import PaywallVideo, paywall_video
 from ..billing.plans import get_plans
 from ..billing.verify import BillingNotConfigured, InvalidPurchase, StoreUnavailable, get_verifier, utc_now
@@ -27,7 +27,7 @@ class PlanOut(BaseModel):
 
 
 class PlansOut(BaseModel):
-    provider: str  # "none" (nothing on sale), "fake" (test store) or "google"
+    provider: str  # "none" (nothing on sale), "fake" (test store), "google" or "razorpay"
     plans: list[PlanOut]
     paywall_video: PaywallVideo | None = None  # the clip on the hard paywall; none = shown without one
 
@@ -38,6 +38,7 @@ class SubscriptionOut(BaseModel):
     expires_at: datetime | None = None
     auto_renewing: bool = False  # false once cancelled: access runs to expires_at and then ends
     trial: bool = False
+    source: str | None = None  # who takes this subscription's money
     provider: str
 
 
@@ -52,12 +53,22 @@ def subscription_out(user: User) -> SubscriptionOut:
     if sub is None:
         return SubscriptionOut(premium=False, provider=provider)
     return SubscriptionOut(premium=True, plan=sub.product_id, expires_at=service.aware(sub.expires_at),
-                           auto_renewing=sub.auto_renewing, trial=sub.trial, provider=provider)
+                           auto_renewing=sub.auto_renewing, trial=sub.trial,
+                           source=razorpay.SOURCE if sub.source in razorpay.SOURCES else sub.source, provider=provider)
 
 
 @router.get("/v1/plans", response_model=PlansOut)
-def plans() -> PlansOut:
-    return PlansOut(provider=get_settings().billing_provider,
+def plans(request: Request, gateways: str = "", user: User | None = Depends(get_optional_user)) -> PlansOut:
+    """``gateways``: what the app can open besides Google Play. Older apps send nothing and keep being offered Play."""
+    if request.state.bad_token:  # a test user must not be answered as a stranger: the app refreshes and asks again
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+    provider = get_settings().billing_provider
+    opens_razorpay = "razorpay" in gateways.split(",")
+    if opens_razorpay and user is not None and razorpay.is_test_user(user) and razorpay.configured(True):
+        provider = "razorpay"
+    elif provider == "razorpay" and not opens_razorpay:
+        provider = "google" if get_settings().google_play_service_account_json else "none"
+    return PlansOut(provider=provider,
                     plans=[PlanOut(id=p.id, period_days=p.period_days, price_inr=p.price_inr, trial_days=p.trial_days)
                            for p in get_plans().values()],
                     paywall_video=paywall_video())
@@ -71,6 +82,14 @@ def my_subscription(user: User = Depends(get_current_user)) -> SubscriptionOut:
 @router.post("/v1/me/subscription", response_model=SubscriptionOut)
 def buy(body: PurchaseIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SubscriptionOut:
     """Hand over the store's purchase token. The server checks it with the store; the app's word is not enough."""
+    if body.purchase_token.startswith(razorpay.TOKEN_PREFIX):
+        try:
+            razorpay.confirm(db, user, body.purchase_token)
+        except InvalidPurchase:
+            raise HTTPException(status_code=422, detail="That purchase could not be verified.")
+        except StoreUnavailable:
+            raise HTTPException(status_code=503, detail="The store could not be reached. Try again in a moment.")
+        return subscription_out(user)
     try:
         verifier = get_verifier()
     except BillingNotConfigured:

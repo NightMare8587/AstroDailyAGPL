@@ -13,6 +13,8 @@ from ..models import BirthProfile, Place, User, utcnow
 from ..ratelimit import limit
 from .birth import check_date, place_label, resolve_location
 from ..horoscope import daily_text, love_reading, match_summary, planet_cards
+from ..billing import razorpay
+from ..billing.verify import InvalidPurchase, StoreUnavailable, utc_now
 from .profile_routes import settle_moon_sign
 from .schemas import UserOut
 from sqlalchemy import func, select
@@ -143,6 +145,11 @@ def setup(body: SetupIn, user: User = Depends(get_current_user), db: Session = D
 
 @router.delete("", status_code=204)
 def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
-    """Permanently delete the account and everything attached to it."""
+    """Permanently delete the account and everything attached to it. Razorpay auto-pay is stopped first: a deleted
+    account must not keep being charged."""
+    try:
+        razorpay.cancel(db, user, utc_now(), at_once=True)
+    except (InvalidPurchase, StoreUnavailable):
+        raise HTTPException(status_code=503, detail="Your auto-pay could not be cancelled. Try again in a moment.")
     db.delete(user)
     db.commit()

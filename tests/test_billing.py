@@ -67,7 +67,7 @@ def test_nothing_can_be_bought_without_a_store(api):
     h = login(api)
     assert buy(api, h).status_code == 503
     assert api.get("/v1/me/subscription", headers=h).json() == {
-        "premium": False, "plan": None, "expires_at": None, "auto_renewing": False, "trial": False, "provider": "none"}
+        "premium": False, "plan": None, "expires_at": None, "auto_renewing": False, "trial": False, "source": None, "provider": "none"}
     assert api.post("/v1/me/subscription/fake/cancel", headers=h).status_code == 404  # test-only calls do not exist
     assert api.post("/v1/me/subscription/fake/expire", headers=h).status_code == 404
 

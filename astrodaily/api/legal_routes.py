@@ -64,9 +64,10 @@ _TERMS = """
 
 <h2>Premium</h2>
 <ul>
-<li>Premium is a subscription sold through Google Play, monthly or yearly. The price you see in Google Play is the price you pay.</li>
-<li>It renews until you cancel it in Google Play. Cancelling stops the next renewal and keeps your access until the end of the period you paid for.</li>
-<li>Refunds follow Google Play's rules.</li>
+<li>Premium is a subscription, monthly or yearly, paid through Google Play or through Razorpay auto-pay (UPI or card). The price shown before you pay is the price you pay.</li>
+<li>A trial may start with a small first payment, shown before you pay. The plan price is then charged when the trial ends unless you cancel before that.</li>
+<li>It renews until you cancel it: in Google Play, or for Razorpay auto-pay from the Premium page in the app or your UPI or bank app. Cancelling stops the next renewal and keeps your access until the end of the period you paid for.</li>
+<li>Refunds follow Google Play's rules for Google Play purchases. For a Razorpay payment, write to us.</li>
 </ul>
 
 <h2>Your content</h2>
@@ -95,7 +96,7 @@ _PRIVACY = """
 <li>On Android, you can ask Dhruv from a notification, and the question and reply are saved in your chat.</li>
 <li><b>Feedback:</b> thumbs up or down on a day's card, and whether it felt accurate.</li>
 <li><b>Reminders:</b> once you allow notifications on your phone, the daily reminder, planet alerts and a few extra tips (birthday, Moon days, a Sunday week preview, a bedtime sound reminder and an evening look at tomorrow, at most one a day) are on by default, and a weekday worship reminder is there if you turn it on, and you can switch them off in the Me tab. The latest messages we sent you are kept for up to 30 days so the bell in the app can show one you missed. We keep your reminder time and your phone's notification token.</li>
-<li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase token. Google Play takes the payment; we never see or hold your card details.</li>
+<li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase or subscription id. Google Play or Razorpay takes the payment; we never see or hold your card or bank details.</li>
 <li><b>Offers:</b> We keep when you last opened the Premium page and use that and your Dhruv usage to decide when to send occasional Premium offers. You can turn them off with the Offers switch in Me.</li>
 <li><b>Consent:</b> which version of these terms you agreed to, and when.</li>
 <li><b>Usage and crashes:</b> which screens and features you use (for example opening a tab or playing a sound), your language, whether you have Premium, and crash reports with your phone model and Android version. This never includes your name, birth details or chat messages, and it is collected only after you sign in and agree to these terms. It also records whether the app was installed or opened after one of our ads, together with your phone's advertising ID, which goes to Meta (see below) so we can tell whether our ads work.</li>
@@ -108,6 +109,7 @@ _PRIVACY = """
 <h2>Who else sees it</h2>
 <ul>
 <li><b>Nobody else sees your birth details.</b> We do not sell your data and we show no ads inside the app.</li>
+<li><b>Razorpay</b>, if you pay through it, receives your email address and the payment details you enter in its checkout.</li>
 <li><b>Google</b> handles sign-in and payments (Google Play). It also runs the AI model (Gemini) that writes Dhruv's answers. Your chat message and the recent conversation go to Gemini, together with a short summary of your day and chart (Moon sign, birth star, ascendant, current period, today's score and times, and your city), and, when you ask about compatibility or name a saved person, the names you gave your saved people with their Moon signs, birth stars and compatibility scores. If you attach a photo, the photo is sent to Gemini with that message to answer it; we do not store the photo. We do <b>not</b> send your name, email, birth date, birth time or coordinates.</li>
 <li><b>Google (Firebase)</b> delivers push notifications once you allow them on your phone.</li>
 <li><b>Google (Firebase Analytics and Crashlytics)</b> receives that usage and crash information.</li>
