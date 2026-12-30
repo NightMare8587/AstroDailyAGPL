@@ -28,8 +28,8 @@ def test_the_built_in_clip_comes_with_its_captions(api, monkeypatch):
     monkeypatch.setattr(get_settings(), "paywall_video", "builtin")
     v = video(api)
     assert v["url"] == f"/v1/media/paywall-20s-hi.mp4?v={hashlib.sha256(pv.FILE.read_bytes()).hexdigest()[:8]}"
-    assert len(v["captions"]) == 9
-    assert v["captions"][0] == {"from": 0.3, "to": 2.3, "text": "कोई बड़ा फ़ैसला लेना है?"}
+    assert len(v["captions"]) == 13
+    assert v["captions"][0] == {"from": 0.35, "to": 1.55, "text": "शादी कब करूँ?"}
     assert all(c["from"] < c["to"] for c in v["captions"])
 
 
