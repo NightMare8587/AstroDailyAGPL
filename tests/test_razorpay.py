@@ -32,7 +32,8 @@ class Razorpay:
         if method == "POST" and path == "/subscriptions":
             self.entity = {"id": SUB, "status": "created", "paid_count": 0, "current_end": None,
                            "start_at": json.get("start_at"), "notes": json["notes"],
-                           "plan_id": json["plan_id"], "expire_by": json["expire_by"]}
+                           "plan_id": json["plan_id"], "expire_by": json["expire_by"],
+                           "total_count": json["total_count"]}
         elif path.endswith("/cancel") and not json["cancel_at_cycle_end"]:
             self.entity["status"] = "cancelled"
         return Reply(dict(self.entity))
@@ -137,7 +138,9 @@ def test_the_app_is_told_the_day_money_is_taken(client, rzp):
 
 
 def test_a_forged_purchase_is_refused(client, rzp):
-    assert buy(client, login(client), rzp, secret="wrong").status_code == 422
+    auth = login(client)
+    start(client, auth)  # never paid
+    assert client.post("/v1/me/subscription", headers=auth, json={"purchase_token": token(secret="wrong")}).status_code == 422
     with client.session_factory() as db:
         assert db.query(Subscription).count() == 0
 
@@ -239,7 +242,9 @@ def test_only_listed_test_users_get_razorpay_with_the_test_keys(client, testers)
 
 def test_a_test_purchase_stays_on_the_test_keys(client, testers):
     auth = login(client, "asha")
-    assert buy(client, auth, testers, secret="secret").status_code == 422  # the live secret does not prove a test payment
+    start(client, auth)
+    forged = {"purchase_token": token(secret="secret")}  # the live secret does not prove a test payment
+    assert client.post("/v1/me/subscription", headers=auth, json=forged).status_code == 422
     testers.entity["status"] = "authenticated"
     out = client.post("/v1/me/subscription", headers=auth, json={"purchase_token": token(secret="tsecret")}).json()
     assert out["premium"] and out["source"] == "razorpay"

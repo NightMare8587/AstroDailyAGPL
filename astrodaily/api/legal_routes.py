@@ -66,7 +66,7 @@ _TERMS = """
 <ul>
 <li>Premium is a subscription, monthly or yearly, paid through Google Play or through Razorpay auto-pay (UPI or card). The price shown before you pay is the price you pay.</li>
 <li>A trial may start with a small first payment, shown before you pay. The plan price is then charged when the trial ends unless you cancel before that.</li>
-<li>It renews until you cancel it: in Google Play, or for Razorpay auto-pay from the Premium page in the app or your UPI or bank app. Cancelling stops the next renewal and keeps your access until the end of the period you paid for.</li>
+<li>It renews until you cancel it: in Google Play, or for Razorpay auto-pay from the Premium page in the app or your UPI or bank app. Razorpay auto-pay also ends by itself after the number of payments you approved when setting it up; you keep what you paid for and can subscribe again. Cancelling stops the next renewal and keeps your access until the end of the period you paid for.</li>
 <li>Refunds follow Google Play's rules for Google Play purchases. For a Razorpay payment, write to us.</li>
 </ul>
 

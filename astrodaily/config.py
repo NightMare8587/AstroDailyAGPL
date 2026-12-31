@@ -12,7 +12,7 @@ _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
 _log = logging.getLogger(__name__)
 
 
-def _build_number(text: str) -> int | None:
+def _whole_number(text: str) -> int | None:
     text = text.strip()
     return int(text) if re.fullmatch(r"[0-9]{1,10}", text) else None
 
@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     razorpay_trial_paise: int = Field(100, ge=100)
     razorpay_trial_hours: int = Field(24, ge=1)
     razorpay_grace_hours: int = Field(24, ge=0)
+    # How many charges a new auto-pay is set up for (RAZORPAY_MONTHLY_CYCLES 1-120, RAZORPAY_YEARLY_CYCLES 1-10). After the
+    # last one the person subscribes again. Auto-pays that exist already keep the number they were made with.
+    razorpay_monthly_cycles: int = 12
+    razorpay_yearly_cycles: int = 2
     # What the plans cost, in rupees (PLAN_MONTHLY_PRICE_INR, PLAN_YEARLY_PRICE_INR, PLAN_TRIAL_DAYS). With Google Play the
     # store's own price is what is charged; these are what the app shows and what was agreed.
     plan_monthly_price_inr: int = Field(49, ge=1)
@@ -154,9 +158,22 @@ class Settings(BaseSettings):
     def _build_or_off(cls, v: object, info: ValidationInfo) -> int | None:
         if v is None or not str(v).strip():
             return None
-        number = _build_number(str(v))
+        number = _whole_number(str(v))
         if number is None:
             _log.warning("%s is not a build number, so it is off", info.field_name.upper())
+        return number
+
+    @field_validator("razorpay_monthly_cycles", "razorpay_yearly_cycles", mode="before")
+    @classmethod
+    def _cycles_or_default(cls, v: object, info: ValidationInfo) -> int:
+        default = cls.model_fields[info.field_name].default
+        if v is None or not str(v).strip():
+            return default
+        most = 120 if info.field_name == "razorpay_monthly_cycles" else 10
+        number = _whole_number(str(v))
+        if number is None or not 1 <= number <= most:
+            _log.warning("%s is not a number from 1 to %d, so it is %d", info.field_name.upper(), most, default)
+            return default
         return number
 
     @field_validator("update_hard_builds", mode="before")
@@ -164,14 +181,14 @@ class Settings(BaseSettings):
     def _builds_or_off(cls, v: object) -> str:
         text = "" if v is None else str(v)
         parts = [part for part in text.split(",") if part.strip()]
-        if any(_build_number(part) is None for part in parts):
+        if any(_whole_number(part) is None for part in parts):
             _log.warning("UPDATE_HARD_BUILDS is not a list of build numbers, so it is off")
             return ""
         return text
 
     @property
     def update_hard_build_set(self) -> set[int]:
-        return {n for part in self.update_hard_builds.split(",") if (n := _build_number(part)) is not None}
+        return {n for part in self.update_hard_builds.split(",") if (n := _whole_number(part)) is not None}
 
     def ip_header(self) -> str | None:
         if self.client_ip_header is not None:

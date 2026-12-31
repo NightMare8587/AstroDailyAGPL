@@ -28,7 +28,7 @@ class ManySubscriptions:
             time.sleep(self.slow)
             sub = {"id": f"sub_{len(self.subs) + 1}", "status": "created", "paid_count": 0, "current_end": None,
                    "start_at": json.get("start_at"), "notes": json["notes"], "plan_id": json["plan_id"],
-                   "expire_by": json["expire_by"]}
+                   "expire_by": json["expire_by"], "total_count": json["total_count"]}
             self.subs[sub["id"]] = sub
             return Reply(dict(sub))
         sub = self.subs[path.split("/")[2]]

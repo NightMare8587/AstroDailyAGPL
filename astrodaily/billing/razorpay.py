@@ -2,7 +2,8 @@
 
 One subscription per purchase. The person pays ``razorpay_trial_paise`` at checkout; the plan amount is first charged
 ``razorpay_trial_hours`` later (``start_at``). Nothing the app says is believed: the server creates the subscription,
-checks Checkout's signature and reads the state back from Razorpay. Banks debit some hours after the date (they must
+checks Checkout's signature and reads the state back from Razorpay. A signature that is missing or wrong is not the end:
+Razorpay itself may still say that this person paid (``confirm``). Banks debit some hours after the date (they must
 tell the person first), so access runs ``razorpay_grace_hours`` past a date while the mandate still stands.
 
 Rows are kept in ``subscriptions`` with the Razorpay subscription id as ``purchase_token``. Source "razorpay" is real
@@ -16,6 +17,7 @@ import hashlib
 import hmac
 import logging
 import math
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -37,7 +39,6 @@ SOURCE = "razorpay"
 TEST_SOURCE = "rzp_test"
 SOURCES = (SOURCE, TEST_SOURCE)
 TOKEN_PREFIX = "rzp:"  # what the app hands to POST /v1/me/subscription: rzp:<payment id>:<signature>:<subscription id>
-CYCLES = {"monthly": 120, "yearly": 10}  # ten years: a mandate needs an end
 OVER = {"cancelled", "completed", "expired"}
 REUSE_FOR = timedelta(minutes=5)  # a checkout with less time left than this is not opened again
 
@@ -67,6 +68,12 @@ def plan_ids(test: bool) -> dict[str, str]:
     ids = ({"monthly": s.razorpay_test_plan_id_monthly, "yearly": s.razorpay_test_plan_id_yearly} if test
            else {"monthly": s.razorpay_plan_id_monthly, "yearly": s.razorpay_plan_id_yearly})
     return {plan: rzp for plan, rzp in ids.items() if rzp}
+
+
+def cycles(plan: str) -> int:
+    """How many times a new mandate may charge: a mandate needs an end, and UPI apps may refuse a very distant one."""
+    s = get_settings()
+    return {"monthly": s.razorpay_monthly_cycles, "yearly": s.razorpay_yearly_cycles}[plan]
 
 
 def configured(test: bool) -> bool:
@@ -115,7 +122,7 @@ def fetch(test: bool, subscription_id: str) -> dict:
 def create(test: bool, user: User, plan: str, trial: bool, now: datetime) -> dict:
     s = get_settings()
     body = {
-        "plan_id": plan_ids(test)[plan], "total_count": CYCLES[plan], "customer_notify": 1,
+        "plan_id": plan_ids(test)[plan], "total_count": cycles(plan), "customer_notify": 1,
         "expire_by": int((now + timedelta(hours=1)).timestamp()),  # an abandoned checkout dies by itself
         "notes": {"user_id": str(user.id), "plan": plan, "trial": "1" if trial else "0"},
     }
@@ -166,7 +173,8 @@ def settle(db: Session, user: User, now: datetime, test: bool) -> list[dict]:
             entity = fetch(test, sub_id)
         except InvalidPurchase:
             entity = {"status": "expired"}
-        if entity.get("status") in OVER:
+        charged_in_full = entity.get("status") == "completed" and entity.get("paid_count")  # at once, with one cycle
+        if entity.get("status") in OVER and not charged_in_full:
             _forget(db, sub_id)
         elif entity.get("status") == "created":
             unpaid.append(entity)
@@ -206,8 +214,8 @@ def _forget(db: Session, sub_id: str) -> None:
 def _same_offer(entity: dict, test: bool, plan: str, trial: bool, now: datetime) -> bool:
     """Whether paying for this subscription is exactly what the person is asking for now."""
     dies = _moment(entity.get("expire_by"))
-    return (entity.get("plan_id") == plan_ids(test)[plan] and dies is not None and dies > now + REUSE_FOR
-            and (entity.get("notes") or {}).get("trial") == ("1" if trial else "0"))
+    return (entity.get("plan_id") == plan_ids(test)[plan] and entity.get("total_count") == cycles(plan)
+            and dies is not None and dies > now + REUSE_FOR and (entity.get("notes") or {}).get("trial") == ("1" if trial else "0"))
 
 
 def _signed(secret: str, message: bytes, signature: str) -> bool:
@@ -296,8 +304,30 @@ def _apply(db: Session, user: User, entity: dict, now: datetime, test: bool, sto
     return row
 
 
+def _signature_fault(secret: str, message: bytes, signature: str) -> str | None:
+    """Why Checkout's signature proves nothing; None when it is right."""
+    if not signature:
+        return "missing"
+    if len(signature) != hashlib.sha256().digest_size * 2:
+        return "wrong length"
+    return None if _signed(secret, message, signature) else "mismatch"
+
+
 def confirm(db: Session, user: User, token: str) -> None:
-    """Checkout's answer: check its signature, then read the subscription from Razorpay."""
+    """Checkout's answer: check its signature, then read the subscription from Razorpay. Without a good signature only
+    Razorpay's own word counts. Every refusal, and every bad signature, leaves one line in the log without personal data."""
+    seen = {"signature": "not checked", "mode": "test" if is_test_user(user) else "live", "status": "not read"}
+    line = "Razorpay purchase %s: signature %s, mode %s, subscription %s"
+    try:
+        _confirm(db, user, token, seen)
+    except (InvalidPurchase, StoreUnavailable) as exc:
+        log.warning(line, f"refused ({exc})", seen["signature"], seen["mode"], seen["status"])
+        raise
+    if seen["signature"] != "ok":
+        log.warning(line, "accepted", seen["signature"], seen["mode"], seen["status"])
+
+
+def _confirm(db: Session, user: User, token: str, seen: dict[str, str]) -> None:
     parts = token.split(":")
     if len(parts) != 4 or parts[0] + ":" != TOKEN_PREFIX:
         raise InvalidPurchase("not a Razorpay purchase")
@@ -305,13 +335,25 @@ def confirm(db: Session, user: User, token: str) -> None:
     test = is_test_user(user)
     if not configured(test):
         raise StoreUnavailable("Razorpay keys are not set")
-    if not subscription_id.startswith("sub_") or not subscription_id[4:].isalnum():
+    if not re.fullmatch(r"sub_[A-Za-z0-9]{1,60}", subscription_id):
         raise InvalidPurchase("not a Razorpay subscription")
-    if not _signed(keys(test)[1], f"{payment_id}|{subscription_id}".encode(), signature):
-        raise InvalidPurchase("bad signature")
+    fault = _signature_fault(keys(test)[1], f"{payment_id}|{subscription_id}".encode(), signature)
+    seen["signature"] = fault or "ok"
+    recorded = None
+    if fault:
+        recorded = db.scalar(select(Subscription).where(
+            Subscription.purchase_token == subscription_id, Subscription.user_id == user.id))
+        if recorded is not None:  # asked about with its own keys, also if the person was made a test user since
+            test = recorded.source == TEST_SOURCE
+            seen["mode"] = "test" if test else "live"
     entity = fetch(test, subscription_id)
+    seen["status"] = str(entity.get("status"))
     if owner_of(entity) != user.id:
         raise InvalidPurchase("that subscription belongs to another account")
+    if recorded is not None:
+        return  # we have it already: the app may stop asking, and nothing changes on an unproven word
+    if fault and entity.get("status") not in ("authenticated", "active"):
+        raise InvalidPurchase("bad signature, and Razorpay does not say it is paid")
     if entity.get("status") == "created":  # the signature proves the payment; the status can lag a moment
         entity["status"] = "authenticated"
     try:

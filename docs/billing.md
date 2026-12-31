@@ -57,6 +57,19 @@ be on in production with real users.** The default is `none`: purchases are refu
   `GOOGLE_PLAY_RTDN_AUDIENCE`, `GOOGLE_PLAY_RTDN_SERVICE_ACCOUNT`.
 - **No trial** is read from Google for now (`trial` is always false).
 
+## Razorpay auto-pay (`BILLING_PROVIDER=razorpay`)
+- **Checkout's answer** goes to `POST /v1/me/subscription` as `rzp:<payment id>:<signature>:<subscription id>`. A good
+  signature is proof of payment. If it is missing or wrong the server asks Razorpay with its own key and accepts only a
+  subscription of this same account that Razorpay calls `authenticated` or `active`. One already recorded for this account
+  (also if cancelled since) is answered with 200 and changes nothing, so the app stops sending it. Everything else is 422;
+  Razorpay not reachable is 503.
+- **Log:** every refusal and every bad signature writes one warning, `Razorpay purchase accepted|refused (reason): signature
+  missing|wrong length|mismatch|ok|not checked, mode live|test, subscription <status>`. Never the token, ids, e-mail or keys.
+- **Length of an auto-pay:** `RAZORPAY_MONTHLY_CYCLES` (default 12, 1 to 120) and `RAZORPAY_YEARLY_CYCLES` (default 2, 1 to
+  10) charges. A bad value means the default, with a warning. Only new auto-pays use it; an unpaid checkout made with another
+  number is not opened again. After the last charge the person keeps the period they paid for and can then subscribe again,
+  without a second trial.
+
 ## The hard paywall for new accounts (`HARD_PAYWALL_FROM`; off by default)
 Set it to an ISO time (`2027-01-15T00:00:00Z`) and accounts created at or after that moment get one free answer from Dhruv
 (`/v1/me/decision`, words in `horoscope/decision.py`) and then need a trial or subscription. Older accounts and anyone with a
