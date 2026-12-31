@@ -14,7 +14,7 @@ from ..config import get_settings
 router = APIRouter(prefix="/legal", tags=["legal"], include_in_schema=False)
 
 SUPPORT_EMAIL = "support@astrodaily.co.in"  # the address on the website; LEGAL_CONTACT_EMAIL overrides it
-LAST_UPDATED = "25 December 2026"
+LAST_UPDATED = "31 December 2026"
 
 _PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -90,7 +90,7 @@ _PRIVACY = """
 <ul>
 <li><b>Sign-in:</b> your Google account id, email, name and picture link.</li>
 <li><b>About you:</b> first name, last name, date of birth, gender (optional), language, and your home city.</li>
-<li><b>Birth profiles:</b> the birth date, time and place (with its coordinates) that you enter for yourself or family, up to 5.</li>
+<li><b>Birth profiles:</b> the birth date, time and place (with its coordinates) that you enter for yourself, family or friends, and how each person is related to you if you say, up to 10 including you.</li>
 <li><b>Chat:</b> the messages you send Dhruv and its replies, so a conversation can continue.</li>
 <li><b>Chat photos:</b> if you attach a photo, it is sent to Google Gemini with your message to write the answer. We do not save the photo itself; the chat keeps only a "[photo]" marker and your text. Do not send photos of documents or people you do not have permission to share.</li>
 <li>On Android, you can ask Dhruv from a notification, and the question and reply are saved in your chat.</li>

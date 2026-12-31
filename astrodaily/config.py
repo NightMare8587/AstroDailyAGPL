@@ -142,7 +142,7 @@ class Settings(BaseSettings):
     daily_horoscope_build_max_errors: int = 20  # stop the run after this many failures (outage or quota)
 
     # Most birth profiles one account may keep (the user's own plus family).
-    max_profiles_per_user: int = 5
+    max_profiles_per_user: int = 10
 
     # Rate limiting, requests per minute per client IP (sliding window, in memory).
     rate_limit_enabled: bool = True

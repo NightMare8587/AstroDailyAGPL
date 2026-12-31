@@ -32,6 +32,10 @@ def require_consent(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+# How a saved person is related to the user. The user's own profile ("Me") never has one.
+Relation = Literal["spouse", "mother", "father", "son", "daughter", "brother", "sister", "grandparent", "friend", "other"]
+
+
 router = APIRouter(prefix="/v1/profiles", tags=["profiles"],
                    dependencies=[Depends(limit("profiles", "rate_limit_default_per_minute"))])
 
@@ -50,6 +54,7 @@ class ProfileIn(BaseModel):
     utc_offset_minutes: int | None = Field(None, ge=-840, le=840)
     # place_id only stands in for the country or state the person chose (GET /v1/places/countries and /states).
     birth_place_approximate: bool = False
+    relation: Relation | None = None  # ignored for the label "Me"
 
 
 class ProfileUpdate(BaseModel):
@@ -65,6 +70,7 @@ class ProfileUpdate(BaseModel):
     utc_offset_minutes: int | None = Field(None, ge=-840, le=840)  # send null to clear
     # About the place_id sent with it. Left out, a new place is exact and the saved one stays as it is.
     birth_place_approximate: bool = False
+    relation: Relation | None = None  # send null to clear
 
 
 class ProfileOut(BaseModel):
@@ -85,6 +91,7 @@ class ProfileOut(BaseModel):
     utc_offset_minutes: int | None
     created_at: datetime
     updated_at: datetime
+    relation: str | None = None
 
     @classmethod
     def from_profile(cls, p: BirthProfile) -> "ProfileOut":
@@ -93,7 +100,8 @@ class ProfileOut(BaseModel):
                    time_known=p.birth_time is not None, moon_sign=sign, nakshatra=nak, pada=pada, place_id=p.place_id,
                    place_name=p.place_name, birth_place_approximate=p.birth_place_approximate, latitude=p.latitude,
                    longitude=p.longitude, timezone=p.timezone,
-                   utc_offset_minutes=p.utc_offset_minutes, created_at=p.created_at, updated_at=p.updated_at)
+                   utc_offset_minutes=p.utc_offset_minutes, created_at=p.created_at, updated_at=p.updated_at,
+                   relation=p.relation)
 
 
 def profile_moon(p: BirthProfile) -> tuple[int | None, int | None, int | None]:
@@ -156,7 +164,8 @@ def create_profile(body: ProfileIn, user: User = Depends(require_consent), db: S
         raise HTTPException(status_code=409, detail="Profile limit reached. Delete one first.")
     loc = resolve_location(db, body.place_id, body.lat, body.lon, body.tz)
     profile = BirthProfile(user_id=user.id, label=body.label, birth_date=body.birth_date,
-                           birth_time=body.birth_time, utc_offset_minutes=body.utc_offset_minutes)
+                           birth_time=body.birth_time, utc_offset_minutes=body.utc_offset_minutes,
+                           relation=None if body.label == "Me" else body.relation)
     apply_location(db, profile, loc, body.birth_place_approximate)
     settle_moon_sign(profile, body.moon_sign)
     db.add(profile)
@@ -181,6 +190,10 @@ def update_profile(profile_id: uuid.UUID, body: ProfileUpdate, user: User = Depe
     sent = body.model_fields_set
     if "label" in sent and body.label is not None:
         profile.label = body.label
+    if "relation" in sent:
+        profile.relation = body.relation
+    if profile.label == "Me":
+        profile.relation = None
     if "birth_date" in sent and body.birth_date is not None:
         check_date("birth_date", body.birth_date)
         profile.birth_date = body.birth_date
@@ -192,8 +205,11 @@ def update_profile(profile_id: uuid.UUID, body: ProfileUpdate, user: User = Depe
                        profile.birth_place_approximate if same else body.birth_place_approximate)
     if "utc_offset_minutes" in sent:
         profile.utc_offset_minutes = body.utc_offset_minutes
+    old_sign = profile.moon_sign
     settle_moon_sign(profile, body.moon_sign)  # the date, time or place may have changed the answer
-    if sent & {"birth_date", "birth_time", "place_id", "lat", "lon", "tz", "utc_offset_minutes"}:  # a place change always sends one
+    # A change of label or relation alone keeps what was written: none of it carries either.
+    birth = {"birth_date", "birth_time", "place_id", "lat", "lon", "tz", "utc_offset_minutes"}  # a place change always sends one
+    if sent & birth or profile.moon_sign != old_sign:
         daily_text.forget(db, profile)  # the written horoscopes were made from the old details
         love_reading.forget(db, profile)
         planet_cards.forget(db, profile)

@@ -80,7 +80,7 @@ Dasha period and family charts are Premium (basic chart facts and core cards are
 - Dasha: Vimshottari life periods; full periods are Premium.
 - Love page: a written love and partnership reading from the chart (free).
 - Compatibility/Match: 36-point Ashtakoota compatibility with a saved person (free); both people need a saved birth time.
-- Saved people: up to five birth profiles for yourself and family; each can be viewed.
+- Saved people: up to ten birth profiles for yourself and family; each can be viewed.
 - Sky ahead: upcoming sky events such as planet changes, retrograde and Moon phases (free).
 - 3D solar system: an interactive 3D solar system view opened from Sky/Today; some controls are Premium.
 - Sounds: calming sounds; some tracks are free and some are Premium.

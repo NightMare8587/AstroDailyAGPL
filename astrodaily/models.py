@@ -145,6 +145,8 @@ class BirthProfile(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
     label: Mapped[str] = mapped_column(String(40))
+    # How this person is related to the user (api/profile_routes.Relation). Null for the user's own profile and when unsaid.
+    relation: Mapped[str | None] = mapped_column(String(16), nullable=True)
     birth_date: Mapped[date] = mapped_column(Date)
     # Null when the person does not know their birth time. Then the Moon sign is stored in moon_sign
     # (worked out from the date, or chosen by the person from the two possible signs).

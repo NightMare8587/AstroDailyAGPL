@@ -80,8 +80,8 @@ birth time mode, and saving a birth profile on the account.
 
 ## Birth profiles
 
-Signed-in users who have recorded consent can save birth profiles (their own and up to 5 in total, so
-family charts work): `POST /v1/profiles`, `GET /v1/profiles`, `GET`, `PATCH` and `DELETE
+Signed-in users who have recorded consent can save birth profiles (up to 10 in total, their own
+included, so family charts work; each may carry a `relation` such as `spouse` or `mother`): `POST /v1/profiles`, `GET /v1/profiles`, `GET`, `PATCH` and `DELETE
 /v1/profiles/{id}`, and `GET /v1/profiles/{id}/kundli` for the chart (query `node`, `as_of`). Consent is
 recorded with `PATCH /v1/me {"consent_version": "..."}`; until then profile endpoints answer 403. Profiles
 are private to their owner, deleted with the account, and exportable with `GET /v1/me/export`.
