@@ -74,22 +74,22 @@ def checkout(body: CheckoutIn, user: User = Depends(get_current_user), db: Sessi
         raise HTTPException(status_code=409, detail="You already have Premium.")
     if body.product_id not in razorpay.plan_ids(test):
         raise HTTPException(status_code=422, detail="That plan is not on sale.")
-    if body.trial and not razorpay.trial_eligible(user):  # never charge the full price to someone who was shown a trial
-        raise HTTPException(status_code=409, detail="The trial is not available for this account.")
-    now = utc_now()
     try:
-        razorpay.cancel(db, user, now, at_once=True)  # an old mandate that stopped paying must not run beside a new one
-        created = razorpay.create(test, user, body.product_id, body.trial, now)
+        subscription_id = razorpay.open_checkout(db, user, body.product_id, body.trial, utc_now(), test)
+    except razorpay.AlreadyPaid:  # the app asks for the subscription again and opens Premium
+        raise HTTPException(status_code=409, detail="You already have Premium.")
+    except razorpay.TrialUsed:
+        raise HTTPException(status_code=409, detail="The trial is not available for this account.")
     except (InvalidPurchase, StoreUnavailable):
         raise HTTPException(status_code=503, detail=UNREACHABLE)
-    return CheckoutOut(key_id=razorpay.keys(test)[0], subscription_id=created["id"], email=user.email)
+    return CheckoutOut(key_id=razorpay.keys(test)[0], subscription_id=subscription_id, email=user.email)
 
 
 @router.post("/v1/me/subscription/cancel", response_model=SubscriptionOut, dependencies=mine)
 def cancel(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SubscriptionOut:
     """Stop Razorpay auto-pay. Google Play subscriptions are cancelled in Google Play."""
     try:
-        if not razorpay.cancel(db, user, utc_now()):
+        if not razorpay.stop_all(db, user, utc_now()):
             raise HTTPException(status_code=404, detail="No active subscription")
     except (InvalidPurchase, StoreUnavailable):
         raise HTTPException(status_code=503, detail=UNREACHABLE)

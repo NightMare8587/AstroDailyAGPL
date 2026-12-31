@@ -7,23 +7,30 @@ tell the person first), so access runs ``razorpay_grace_hours`` past a date whil
 
 Rows are kept in ``subscriptions`` with the Razorpay subscription id as ``purchase_token``. Source "razorpay" is real
 money (live keys), "rzp_test" is a test user's purchase (test keys): each row is always asked about with its own keys.
+
+One person, one mandate. A payment can succeed without the app or the webhook telling us yet, so every checkout is kept
+in ``razorpay_checkouts`` and looked up at Razorpay before another is made (``open_checkout``). Should two be paid all
+the same, the first one recorded stands and the other is stopped at once (``apply``).
 """
 import hashlib
 import hmac
+import logging
 import math
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
-from ..models import Subscription, User
+from ..models import RazorpayCheckout, Subscription, User
 from .plans import get_plans
-from .service import aware
+from .service import aware, is_premium
 from .verify import InvalidPurchase, StoreUnavailable, utc_now
+
+log = logging.getLogger("astrodaily.billing")
 
 API = "https://api.razorpay.com/v1"
 SOURCE = "razorpay"
@@ -32,6 +39,15 @@ SOURCES = (SOURCE, TEST_SOURCE)
 TOKEN_PREFIX = "rzp:"  # what the app hands to POST /v1/me/subscription: rzp:<payment id>:<signature>:<subscription id>
 CYCLES = {"monthly": 120, "yearly": 10}  # ten years: a mandate needs an end
 OVER = {"cancelled", "completed", "expired"}
+REUSE_FOR = timedelta(minutes=5)  # a checkout with less time left than this is not opened again
+
+
+class AlreadyPaid(Exception):
+    """This person has Premium: nothing more may be sold to them."""
+
+
+class TrialUsed(Exception):
+    """A trial was asked for and this account has had one: the full price must not be charged instead."""
 
 
 def is_test_user(user: User) -> bool:
@@ -109,6 +125,91 @@ def create(test: bool, user: User, plan: str, trial: bool, now: datetime) -> dic
     return _call(test, "POST", "/subscriptions", body)
 
 
+def _lock(db: Session, user: User) -> None:
+    """One change at a time to a person's mandates, until the next commit. Rows that point at the user can still be added."""
+    db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+
+
+def open_checkout(db: Session, user: User, plan: str, trial: bool, now: datetime, test: bool) -> str:
+    """The id of the subscription to pay for: the one already waiting for this person if there is one, else a new one.
+    Raises AlreadyPaid when an earlier checkout turns out to have been paid, TrialUsed when a trial is no longer due."""
+    cancel(db, user, now, at_once=True)  # an old mandate that stopped paying must not run beside a new one
+    _lock(db, user)
+    db.refresh(user)  # a purchase may have been recorded while we waited
+    unpaid = settle(db, user, now, test)
+    if is_premium(user, now):
+        raise AlreadyPaid
+    cancel(db, user, now, at_once=True)  # paid once, but it no longer gives access
+    _lock(db, user)
+    waiting = None
+    for entity in unpaid:
+        if waiting is None and _same_offer(entity, test, plan, trial, now):
+            waiting = entity["id"]
+        else:
+            _drop_unpaid(db, test, entity["id"])
+    if waiting is None:
+        if trial and not trial_eligible(user):  # an earlier checkout, only now known to be paid, used it
+            raise TrialUsed
+        waiting = create(test, user, plan, trial, now)["id"]
+        db.add(RazorpayCheckout(subscription_id=waiting, user_id=user.id, test=test))
+    db.commit()
+    return waiting
+
+
+def settle(db: Session, user: User, now: datetime, test: bool) -> list[dict]:
+    """Ask Razorpay about every checkout of this person that nobody reported back on, and record the paid ones. Returns
+    those still unpaid. Test and live never mix: a test mandate takes no money."""
+    unpaid = []
+    for sub_id in db.scalars(select(RazorpayCheckout.subscription_id).where(
+            RazorpayCheckout.user_id == user.id, RazorpayCheckout.test == test).order_by(RazorpayCheckout.created_at)).all():
+        try:
+            entity = fetch(test, sub_id)
+        except InvalidPurchase:
+            entity = {"status": "expired"}
+        if entity.get("status") in OVER:
+            _forget(db, sub_id)
+        elif entity.get("status") == "created":
+            unpaid.append(entity)
+        else:
+            apply(db, user, entity, now, test)
+    return unpaid
+
+
+def stop_all(db: Session, user: User, now: datetime, at_once: bool = False) -> int:
+    """Stop every mandate, also one that was paid without us hearing of it. ``at_once``: the account is being deleted,
+    so checkouts still unpaid go too. How many were stopped."""
+    for test in (False, True):
+        try:
+            unpaid = settle(db, user, now, test)
+        except StoreUnavailable:
+            if not test:  # no money in a test mandate: it must not stop a deletion
+                raise
+            continue
+        if at_once:
+            for entity in unpaid:
+                _drop_unpaid(db, test, entity["id"])
+    return cancel(db, user, now, at_once)
+
+
+def _drop_unpaid(db: Session, test: bool, sub_id: str) -> None:
+    try:
+        cancel_orphan(test, sub_id)
+        _forget(db, sub_id)
+    except StoreUnavailable:
+        pass  # Razorpay may refuse to cancel an unpaid one. It dies by itself; apply() and the webhook stop it if paid.
+
+
+def _forget(db: Session, sub_id: str) -> None:
+    db.execute(delete(RazorpayCheckout).where(RazorpayCheckout.subscription_id == sub_id))
+
+
+def _same_offer(entity: dict, test: bool, plan: str, trial: bool, now: datetime) -> bool:
+    """Whether paying for this subscription is exactly what the person is asking for now."""
+    dies = _moment(entity.get("expire_by"))
+    return (entity.get("plan_id") == plan_ids(test)[plan] and dies is not None and dies > now + REUSE_FOR
+            and (entity.get("notes") or {}).get("trial") == ("1" if trial else "0"))
+
+
 def _signed(secret: str, message: bytes, signature: str) -> bool:
     expected = hmac.new(secret.encode(), message, hashlib.sha256).hexdigest()
     return hmac.compare_digest(expected.encode(), signature.encode())
@@ -141,10 +242,16 @@ def owner_of(entity: dict) -> uuid.UUID | None:
 def apply(db: Session, user: User, entity: dict, now: datetime, test: bool, stop: bool = False) -> Subscription | None:
     """Write down what Razorpay says about one of this person's subscriptions. ``stop``: they just cancelled it."""
     try:
-        return _apply(db, user, entity, now, test, stop)
+        row = _apply(db, user, entity, now, test, stop)
     except IntegrityError:  # the app and the webhook saved the same new purchase at the same moment
         db.rollback()
-        return _apply(db, user, entity, now, test, stop)
+        row = _apply(db, user, entity, now, test, stop)
+    if row is not None and row.auto_renewing and any(
+            s.id < row.id and s.source == row.source and s.auto_renewing and s.revoked_at is None
+            and aware(s.expires_at) > now for s in user.subscriptions):
+        entity = _call(test, "POST", f"/subscriptions/{row.purchase_token}/cancel", {"cancel_at_cycle_end": False})
+        row = _apply(db, user, entity, now, test, stop=True)
+    return row
 
 
 def _apply(db: Session, user: User, entity: dict, now: datetime, test: bool, stop: bool) -> Subscription | None:
@@ -152,6 +259,7 @@ def _apply(db: Session, user: User, entity: dict, now: datetime, test: bool, sto
     plan = notes.get("plan") if notes else None
     if plan not in get_plans():
         raise InvalidPurchase("not one of our subscriptions")
+    _lock(db, user)
     row = db.scalar(select(Subscription).where(Subscription.purchase_token == entity["id"]))
     if row is not None and row.user_id != user.id:
         raise InvalidPurchase("that subscription belongs to another account")
@@ -182,6 +290,7 @@ def _apply(db: Session, user: User, entity: dict, now: datetime, test: bool, sto
         row = Subscription(user_id=user.id, product_id=plan, source=TEST_SOURCE if test else SOURCE, purchase_token=entity["id"])
         db.add(row)
     row.expires_at, row.auto_renewing, row.trial = expires, renewing, in_trial
+    _forget(db, entity["id"])
     db.commit()
     db.refresh(user)
     return row
@@ -205,7 +314,12 @@ def confirm(db: Session, user: User, token: str) -> None:
         raise InvalidPurchase("that subscription belongs to another account")
     if entity.get("status") == "created":  # the signature proves the payment; the status can lag a moment
         entity["status"] = "authenticated"
-    apply(db, user, entity, utc_now(), test)
+    try:
+        apply(db, user, entity, utc_now(), test)
+    except StoreUnavailable:  # recorded, but a second mandate could not be stopped yet: the webhook tries again
+        if not is_premium(user):
+            raise
+        log.error("a second Razorpay mandate still stands: %s", subscription_id)
 
 
 def cancel(db: Session, user: User, now: datetime, at_once: bool = False) -> int:

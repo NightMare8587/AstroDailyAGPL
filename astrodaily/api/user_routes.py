@@ -148,7 +148,7 @@ def delete_me(user: User = Depends(get_current_user), db: Session = Depends(get_
     """Permanently delete the account and everything attached to it. Razorpay auto-pay is stopped first: a deleted
     account must not keep being charged."""
     try:
-        razorpay.cancel(db, user, utc_now(), at_once=True)
+        razorpay.stop_all(db, user, utc_now(), at_once=True)
     except (InvalidPurchase, StoreUnavailable):
         raise HTTPException(status_code=503, detail="Your auto-pay could not be cancelled. Try again in a moment.")
     db.delete(user)

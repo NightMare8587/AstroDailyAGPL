@@ -322,6 +322,16 @@ class Subscription(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class RazorpayCheckout(Base):
+    """A Razorpay subscription made for a checkout, until it is known to be paid or dead (see billing/razorpay.py)."""
+    __tablename__ = "razorpay_checkouts"
+
+    subscription_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    test: Mapped[bool] = mapped_column(Boolean)  # made with the test keys
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class ChatConversation(Base):
     """A chat with the AI guide. Personal data: only its owner can read it, and it is removed with the
     account or with the birth profile it was about."""

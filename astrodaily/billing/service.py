@@ -17,7 +17,7 @@ def current(user: User, now: datetime | None = None) -> Subscription | None:
     """The subscription that gives access right now: not revoked, not expired; the one that lasts longest."""
     now = now or utc_now()
     live = [s for s in user.subscriptions if s.revoked_at is None and aware(s.expires_at) > now]
-    return max(live, key=lambda s: s.expires_at, default=None)
+    return max(live, key=lambda s: aware(s.expires_at), default=None)
 
 
 def is_premium(user: User | None, now: datetime | None = None) -> bool:

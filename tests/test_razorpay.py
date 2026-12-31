@@ -31,7 +31,8 @@ class Razorpay:
             return Reply({"item": {"amount": 4900}})
         if method == "POST" and path == "/subscriptions":
             self.entity = {"id": SUB, "status": "created", "paid_count": 0, "current_end": None,
-                           "start_at": json.get("start_at"), "notes": json["notes"]}
+                           "start_at": json.get("start_at"), "notes": json["notes"],
+                           "plan_id": json["plan_id"], "expire_by": json["expire_by"]}
         elif path.endswith("/cancel") and not json["cancel_at_cycle_end"]:
             self.entity["status"] = "cancelled"
         return Reply(dict(self.entity))
@@ -73,8 +74,8 @@ def buy(client, auth, rzp, **kw):
     return client.post("/v1/me/subscription", headers=auth, json={"purchase_token": token(**kw)})
 
 
-def hook(client, secret="hook"):
-    raw = json.dumps({"event": "subscription.charged", "payload": {"subscription": {"entity": {"id": SUB}}}}).encode()
+def hook(client, secret="hook", sub=SUB):
+    raw = json.dumps({"event": "subscription.charged", "payload": {"subscription": {"entity": {"id": sub}}}}).encode()
     return client.post("/v1/billing/razorpay/webhook", content=raw,
                        headers={"X-Razorpay-Signature": hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()})
 
