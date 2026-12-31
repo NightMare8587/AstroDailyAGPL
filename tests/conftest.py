@@ -36,6 +36,16 @@ def _fresh_rate_limits():
     catalog.reset()
 
 
+@pytest.fixture(autouse=True)
+def _no_place_names(monkeypatch):
+    """Suggestions for misspelled places start empty and are not read in the background: a test that wants them calls load_names."""
+    from astrodaily.places import search
+    monkeypatch.setattr(search, "_names", {})
+    monkeypatch.setattr(search, "_next_load", 0.0)
+    monkeypatch.setattr(search, "_loading", False)
+    monkeypatch.setattr(search, "load_names_in_background", lambda get_bind: None)
+
+
 def _backends():
     params = ["sqlite"]
     if os.environ.get("TEST_DATABASE_URL"):

@@ -30,6 +30,7 @@ class PlansOut(BaseModel):
     provider: str  # "none" (nothing on sale), "fake" (test store), "google" or "razorpay"
     plans: list[PlanOut]
     paywall_video: PaywallVideo | None = None  # the clip on the hard paywall; none = shown without one
+    upi_receiver: str | None = None  # the name UPI apps show for a Razorpay payment; none = the app does not mention it
 
 
 class SubscriptionOut(BaseModel):
@@ -74,7 +75,8 @@ def plans(request: Request, gateways: str = "", user: User | None = Depends(get_
     return PlansOut(provider=provider,
                     plans=[PlanOut(id=p.id, period_days=p.period_days, price_inr=p.price_inr, trial_days=p.trial_days)
                            for p in get_plans().values()],
-                    paywall_video=paywall_video())
+                    paywall_video=paywall_video(),
+                    upi_receiver=(get_settings().upi_receiver_name or None) if provider == "razorpay" else None)
 
 
 @router.get("/v1/me/subscription", response_model=SubscriptionOut)

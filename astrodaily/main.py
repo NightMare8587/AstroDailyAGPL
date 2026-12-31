@@ -1,3 +1,6 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 
 from . import __version__
@@ -35,6 +38,8 @@ from .api.user_routes import router as user_router
 from .billing.paywall import gate
 from .calc import ephem
 from .config import get_settings
+from .db import get_engine
+from .places import search as place_search
 
 settings = get_settings()
 ephem.configure(settings.ephemeris_path)
@@ -42,7 +47,15 @@ ephem.configure(settings.ephemeris_path)
 # What an account behind the hard paywall may not use until it subscribes (does nothing while the switch is off).
 paid = [Depends(gate)]
 
-app = FastAPI(title="AstroDaily API", version=__version__)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if get_settings().database_url:
+        place_search.load_names_in_background(get_engine)  # startup does not wait for it, nor fail with it
+    yield
+
+
+app = FastAPI(title="AstroDaily API", version=__version__, lifespan=lifespan)
 app.include_router(router)
 app.include_router(app_router)
 app.include_router(auth_router)

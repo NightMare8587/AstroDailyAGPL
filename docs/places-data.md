@@ -18,6 +18,16 @@ about 585,000). Data: GeoNames, CC BY 4.0, credited in the API response. **The a
 - Search also matches `places.name_hi` directly (indexed), which covered places imported before this fix.
 - A test sweeps 25 major cities by their usual Hindi spelling (25 of 25 on the real data, before and after deploy).
 
+## Misspelled names
+When nothing starts with what was typed (4 letters or more), `GET /v1/places/search` answers with places spelled almost like
+it and `similar: true`; the app shows them under "Did you mean?". One mistake is allowed (a letter added, dropped, changed or
+swapped with its neighbour), two from 8 letters on; closest first, then biggest. Only places with 1,000 people or more: about
+22,000 names of 7,200 places, which each server process keeps in memory. A background thread reads them at startup and then once a day (restart after a
+re-import to use new names at once). Until the first read is done there are no suggestions; if a read fails the old names stay
+and it is tried again after 5 minutes. Every search without a match logs one line with only `similar` or
+`none`. Our own logs do not hold the typed text: it is also cut from uvicorn's access log. The hosting provider's HTTP logs
+may hold the full address, with the text in it.
+
 ## Re-importing on Railway (when normalisation or aliases change)
 The importer upserts in place, so saved home cities survive. Anything that changes `normalize()` needs a re-import,
 because stored names were normalised with the old rules.

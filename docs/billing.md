@@ -24,7 +24,7 @@ returns later days as `locked: true` (score 0, tithi and festivals still shown, 
 
 ## API
 - `GET /v1/plans` (public): `{provider, plans: [{id, period_days, price_inr, trial_days}]}`. `provider` is `none`,
-  `fake` or later `google`.
+  `fake`, `google` or `razorpay`. Also `upi_receiver`: a name or null (see Razorpay below).
 - `GET /v1/me/subscription`: `{premium, plan, expires_at, auto_renewing, trial, provider}`.
 - `POST /v1/me/subscription` `{product_id: monthly|yearly (optional with Google), purchase_token}`: the server checks the token with the
   store; the app's word is not enough. The same token again changes nothing; a token already used by another account is
@@ -69,6 +69,9 @@ be on in production with real users.** The default is `none`: purchases are refu
   10) charges. A bad value means the default, with a warning. Only new auto-pays use it; an unpaid checkout made with another
   number is not opened again. After the last charge the person keeps the period they paid for and can then subscribe again,
   without a second trial.
+- **The name in the UPI app** (`UPI_RECEIVER_NAME`; empty = off): UPI apps show the account holder's name, not AstroDaily.
+  `GET /v1/plans` sends it as `upi_receiver` and the app explains it above the pay button. It is null whenever this person is
+  not offered Razorpay. Spaces around it are cut; more than 60 characters or a line break counts as empty.
 
 ## The hard paywall for new accounts (`HARD_PAYWALL_FROM`; off by default)
 Set it to an ISO time (`2027-01-15T00:00:00Z`) and accounts created at or after that moment get one free answer from Dhruv

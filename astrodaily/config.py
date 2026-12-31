@@ -103,6 +103,9 @@ class Settings(BaseSettings):
     # last one the person subscribes again. Auto-pays that exist already keep the number they were made with.
     razorpay_monthly_cycles: int = 12
     razorpay_yearly_cycles: int = 2
+    # The name UPI apps show as the receiver of a Razorpay payment (UPI_RECEIVER_NAME). The app explains it above the pay
+    # button. Empty, longer than 60 characters or more than one line: the app says nothing about it.
+    upi_receiver_name: str = ""
     # What the plans cost, in rupees (PLAN_MONTHLY_PRICE_INR, PLAN_YEARLY_PRICE_INR, PLAN_TRIAL_DAYS). With Google Play the
     # store's own price is what is charged; these are what the app shows and what was agreed.
     plan_monthly_price_inr: int = Field(49, ge=1)
@@ -179,6 +182,15 @@ class Settings(BaseSettings):
             _log.warning("%s is not a number from 1 to %d, so it is %d", info.field_name.upper(), most, default)
             return default
         return number
+
+    @field_validator("upi_receiver_name")
+    @classmethod
+    def _one_short_line_or_empty(cls, v: str) -> str:
+        name = v.strip()
+        if len(name) > 60 or len(name.splitlines()) > 1:
+            _log.warning("UPI_RECEIVER_NAME is too long or has a line break, so it is off")
+            return ""
+        return name
 
     @field_validator("update_hard_builds", mode="before")
     @classmethod
