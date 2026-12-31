@@ -2,7 +2,7 @@
 import hashlib
 import hmac
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -117,6 +117,23 @@ def test_a_paid_trial_gives_access_past_the_charge_time(client, rzp):
     offer = client.get("/v1/me/razorpay/offer", headers=auth).json()["plans"]["monthly"]
     assert offer["trial_days"] is None
     assert start(client, auth, trial=False).status_code == 409  # already Premium
+
+
+def test_the_app_is_told_the_day_money_is_taken(client, rzp):
+    """Access lasts a day longer than that, so a late charge locks nobody out; the date on screen must not."""
+    auth = login(client)
+
+    def told():
+        return round(datetime.fromisoformat(client.get("/v1/me/subscription", headers=auth).json()["expires_at"]).timestamp())
+
+    buy(client, auth, rzp)
+    assert told() == rzp.entity["start_at"]
+    end = int((utc_now() + timedelta(days=30)).timestamp())
+    rzp.entity.update(status="active", paid_count=1, current_end=end)
+    hook(client)
+    assert told() == end and hours_left(client) > 30 * 24
+    client.post("/v1/me/subscription/cancel", headers=auth)
+    assert told() == end  # nothing is taken off twice once auto-pay has stopped
 
 
 def test_a_forged_purchase_is_refused(client, rzp):

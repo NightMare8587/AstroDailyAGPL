@@ -1,5 +1,5 @@
 """Plans, a person's subscription, and buying one."""
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -35,7 +35,7 @@ class PlansOut(BaseModel):
 class SubscriptionOut(BaseModel):
     premium: bool
     plan: str | None = None
-    expires_at: datetime | None = None
+    expires_at: datetime | None = None  # while Razorpay renews: the next charge, without our grace on top
     auto_renewing: bool = False  # false once cancelled: access runs to expires_at and then ends
     trial: bool = False
     source: str | None = None  # who takes this subscription's money
@@ -52,7 +52,10 @@ def subscription_out(user: User) -> SubscriptionOut:
     provider = get_settings().billing_provider
     if sub is None:
         return SubscriptionOut(premium=False, provider=provider)
-    return SubscriptionOut(premium=True, plan=sub.product_id, expires_at=service.aware(sub.expires_at),
+    ends = service.aware(sub.expires_at)
+    if sub.source in razorpay.SOURCES and sub.auto_renewing:  # the app shows this as the day money is taken
+        ends -= timedelta(hours=get_settings().razorpay_grace_hours)
+    return SubscriptionOut(premium=True, plan=sub.product_id, expires_at=ends,
                            auto_renewing=sub.auto_renewing, trial=sub.trial,
                            source=razorpay.SOURCE if sub.source in razorpay.SOURCES else sub.source, provider=provider)
 
