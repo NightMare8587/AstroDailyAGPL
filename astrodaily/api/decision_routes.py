@@ -7,19 +7,25 @@ from datetime import date as date_type
 from datetime import datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..billing import paywall
 from ..billing.service import aware, is_premium
+from ..chat.context import help_countries
+from ..chat.llm import GeminiClient, LlmClient
+from ..chat.safety import crisis_reply, is_crisis
+from ..config import get_settings
 from ..calc import muhurta
 from ..db import get_db
 from ..horoscope import decision, service
+from ..horoscope.decision_topics import Topic
+from ..horoscope.decision_understand import MAX_TEXT, understand
 from ..models import DecisionAnswer, User, utcnow
-from ..ratelimit import limit
+from ..ratelimit import client_ip, hit, limit
 from .horoscope_routes import _compute, _first_profile
 from .muhurta_routes import DayOut, ReasonOut, TaskId, _birth_nakshatra, _day_out, _where
 from .profile_routes import _own_profile, require_consent
@@ -28,6 +34,30 @@ router = APIRouter(prefix="/v1/me/decision", tags=["decision"],
                    dependencies=[Depends(limit("me", "rate_limit_default_per_minute"))])
 
 MAX_AHEAD = timedelta(days=730)
+TOPIC_TIMEOUT = 8  # seconds: the person is waiting, and a general topic is a fine answer
+# The JSON asked for is under 100 tokens. Gemini counts a model's thinking in the same allowance, so there is room for
+# that too: a cut-off reply could not be read. Low temperature: this is sorting, not writing.
+TOPIC_MAX_TOKENS, TOPIC_TEMPERATURE = 512, 0.1
+
+
+def get_topic_client() -> LlmClient | None:
+    """None when no API key is configured (every question is then a general one). Tests override this."""
+    s = get_settings()
+    if not s.gemini_api_key:
+        return None
+    return GeminiClient(s.gemini_api_key, s.gemini_model, TOPIC_MAX_TOKENS, TOPIC_TIMEOUT,
+                        temperature=TOPIC_TEMPERATURE)
+
+
+class UnderstandIn(BaseModel):
+    text: str = Field(min_length=1, max_length=MAX_TEXT)
+    lang: Literal["en", "hi"] = "en"
+
+
+class UnderstandOut(BaseModel):
+    kind: Literal["topic", "general", "crisis"]
+    topic: Topic | None  # send it back with choice "other"; null for a crisis message
+    line: str            # what Dhruv says back, or the crisis reply
 
 
 class DecisionIn(BaseModel):
@@ -35,6 +65,7 @@ class DecisionIn(BaseModel):
     partner_profile_id: uuid.UUID | None = None  # marriage: a saved profile of the other person
     date: date_type | None = None                # date: the day asked about
     task: TaskId | None = None                   # date: what it is for
+    topic: Topic | None = None                   # other: what the question was about (from /understand)
 
 
 class GroupOut(BaseModel):
@@ -71,7 +102,7 @@ def _when(user: User, db: Session, row: DecisionAnswer) -> WhenOut:
     if row.choice != "date":
         return WhenOut(timezone=loc.timezone, groups=[
             GroupOut(task=t, days=[_day_out(d) for d in _compute(decision.find_dates, t, today, *where)])
-            for t in decision.DATE_TASKS[row.choice]])
+            for t in decision.DATE_TASKS[row.texts.get("topic", "general") if row.choice == "other" else row.choice]])
     nak = _birth_nakshatra(user, row.task)
     day = _compute(muhurta.evaluate_range, row.task, row.event_date, 1, *where, None, nak)[0]
     return WhenOut(timezone=loc.timezone, day=_day_out(day), groups=[
@@ -115,6 +146,27 @@ def my_decision(user: User = Depends(require_consent), db: Session = Depends(get
     return _out(user, db, _saved(db, user))
 
 
+@router.post("/understand", response_model=UnderstandOut)
+def understand_question(body: UnderstandIn, request: Request, user: User = Depends(require_consent),
+                        db: Session = Depends(get_db),
+                        client: LlmClient | None = Depends(get_topic_client)) -> UnderstandOut:
+    """What a person's own question is about, to confirm before answering. The question is not stored or logged."""
+    _enter(user, db)
+    text = body.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="text is required")
+    # A crisis message always gets its reply: it costs no model call, so no limit or earlier answer stands in its way.
+    if not is_crisis(text):
+        if _saved(db, user) is not None:
+            raise HTTPException(status_code=409, detail="Already answered.")
+        settings = get_settings()
+        hit("decision_understand", client_ip(request, settings), settings.rate_limit_chat_per_minute, 60.0)
+        hit("decision_understand_account", str(user.id), settings.rate_limit_understand_per_account_hour, 3600.0)
+    out = understand(text, body.lang, client)
+    line = crisis_reply(body.lang, help_countries(db, user)) if out.kind == "crisis" else out.line
+    return UnderstandOut(kind=out.kind, topic=out.topic, line=line)
+
+
 @router.post("", response_model=DecisionOut)
 def ask_decision(body: DecisionIn, user: User = Depends(require_consent), db: Session = Depends(get_db)) -> DecisionOut:
     """Dhruv's free answer: once per account. Asking again, whatever the question, returns the first answer."""
@@ -142,7 +194,7 @@ def ask_decision(body: DecisionIn, user: User = Depends(require_consent), db: Se
         day = _compute(muhurta.evaluate_range, body.task, body.date, 1, *where, None, nak)[0]
         event = decision.Event(body.task, day, bool(_better(body.task, day, today, where, nak, wanted=1)))
     try:
-        texts = _compute(decision.compose, body.choice, user.first_name or profile.label, profile, utcnow(), partner, event)
+        texts = _compute(decision.compose, body.choice, user.first_name or profile.label, profile, utcnow(), partner, event, body.topic)
     except decision.MoonUnknown:
         raise HTTPException(status_code=409, detail="The birth details give no Moon sign.")
     row = DecisionAnswer(user_id=user.id, choice=body.choice, task=body.task if event else None,

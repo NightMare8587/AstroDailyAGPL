@@ -548,14 +548,14 @@ class ChatReport(Base):
 
 
 class DecisionAnswer(Base):
-    """The one free answer of an account behind the hard paywall ("What are you deciding?"). Personal data: deleted with
+    """The one free answer of an account behind the hard paywall ("What's on your mind?"). Personal data: deleted with
     the account and included in the export. The locked dates are never stored here; they are worked out once paid for."""
     __tablename__ = "decision_answers"
     __table_args__ = (UniqueConstraint("user_id", name="uq_decision_answer_user"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
-    choice: Mapped[str] = mapped_column(String(12))  # marriage | job | money | date
+    choice: Mapped[str] = mapped_column(String(12))  # decision.Choice
     task: Mapped[str | None] = mapped_column(String(16), nullable=True)   # what the date is for (choice "date")
     event_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # the date asked about (choice "date")
     texts: Mapped[dict] = mapped_column(JSON)  # question, messages and when_line, each in English and Hindi

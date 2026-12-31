@@ -86,6 +86,13 @@ running subscription are never locked. Empty it to unlock everybody at once.
   `PAYWALL_VIDEO_CAPTIONS` (JSON), which another address needs if it is to have any.
 - The free answer is stored once per account (`decision_answers`). The dates are not stored and not sent while locked: `when`
   is null until the account has paid, then it is worked out with the muhurta rules on every request.
+- **The choices:** `marriage` (someone in mind, needs their birth details), `single`, `trouble`, `job`, `money`, `family`,
+  `studies`, `other` and `date`. Released apps send `marriage`, `job`, `money` and `date`.
+- **"Something else":** `POST /v1/me/decision/understand` `{text, lang}` answers `{kind, topic, line}`; the app then asks with
+  `choice: "other"` and that `topic`. The model only picks the topic (`horoscope/decision_understand.py`). A crisis message gets
+  the fixed reply and never reaches the model; if the model fails or is unsure the topic is `general`. The words are not kept.
+  Up to 600 code points; `RATE_LIMIT_UNDERSTAND_PER_ACCOUNT_HOUR` (30) per account, crisis messages excepted. If the app cannot
+  reach this call it asks the person to try again; it never answers a typed question the server has not seen.
 
 ## To go live (needs you)
 1. Play Console: create the app, then one subscription `premium` with two base plans whose ids are exactly `monthly`

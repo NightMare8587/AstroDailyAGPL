@@ -20,7 +20,7 @@ and not legal advice; a lawyer should review it and the policy text before real 
 | Your subscriptions: plan, when it ends, whether it renews, the store's purchase token | `subscriptions` | Decides what you can open. Removed with the account. Included in the export, except the purchase token (it is a credential for the store). No card or payment details are ever held here: the store keeps those. |
 | A Razorpay checkout you opened and have not finished: its subscription id and when | `razorpay_checkouts` | Stops a second auto-pay being set up by mistake. Removed once it is paid or, if it is not, the next time you buy; also removed with the account. |
 | Written daily horoscope (the paragraph shown on the Today tab), per profile, day and language, with the model used and token counts | `daily_horoscopes` | Built once by the model the first time a day is opened, then kept so it does not change that day. Removed with the account, with the profile, or when birth details change. Included in the export. Status `draft` until reviewed. |
-| The one free answer of a new account (what it asked, the date asked about, the three messages) | `decision_answers` | Written from fixed sentences, no model. Kept once per account so a reinstall shows the same answer. Removed with the account and included in the export. |
+| The one free answer of a new account (what it asked, the date asked about or, for "Something else", only the topic, and the three messages) | `decision_answers` | Written from fixed sentences. The model is used only to sort a "Something else" question into a topic. The typed question is **not stored** and not logged. Kept once per account so a reinstall shows the same answer. Removed with the account and included in the export. |
 | Written love and partnership reading, per profile and language, with the model used and token counts | `love_readings` | Built once by the model the first time it is opened, then kept (it comes from the birth chart, so it is the same every day). Removed with the account, with the profile, or when birth details change. Included in the export. Status `draft` until reviewed. |
 | Birth profiles: label, relation to the user (optional, e.g. mother or friend), birth date and time, birth place and its coordinates and timezone | `birth_profiles` | Charts and daily guidance. Up to 10 per user including their own, so family charts are possible. |
 
@@ -78,6 +78,8 @@ The written daily horoscope uses the same provider and the same derived facts (n
 - **Who processes it:** Google, through the Gemini API with our key. Use a **paid-tier** API key: Google's terms
   for free-tier keys allow using content to improve its products, paid-tier terms do not. Confirm the current
   terms before launch, and describe this processor in the privacy policy.
+- **"Something else" at the start:** the question the person types (up to 300 characters) is sent to Gemini, alone, to
+  pick a topic. No name, birth detail or chart goes with it. It is not stored or logged; only the topic is kept.
 - **Crisis messages** (self-harm, suicide) are answered with a fixed message and the Tele-MANAS helpline and are
   never sent to the model.
 - **Open decision:** how long chat history is kept for inactive accounts (same question as profiles).

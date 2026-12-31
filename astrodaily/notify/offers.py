@@ -42,6 +42,11 @@ WAITING = {
     "job": ("Your dates for the job are waiting.", "नौकरी के लिए आपकी तारीखें तैयार हैं।"),
     "money": ("Your dates to buy or sign are waiting.", "खरीदने या सौदा करने की आपकी तारीखें तैयार हैं।"),
     "date": ("Your best dates are waiting.", "आपकी सबसे अच्छी तारीखें तैयार हैं।"),
+    "single": ("Your good days are waiting.", "आपके अच्छे दिन तैयार हैं।"),
+    "trouble": ("Your good days together are waiting.", "साथ के आपके अच्छे दिन तैयार हैं।"),
+    "family": ("Your dates for home and family are waiting.", "घर-परिवार के लिए आपकी तारीखें तैयार हैं।"),
+    "studies": ("Your dates for studies are waiting.", "पढ़ाई के लिए आपकी तारीखें तैयार हैं।"),
+    "other": ("Your best dates are waiting.", "आपकी सबसे अच्छी तारीखें तैयार हैं।"),
 }
 
 

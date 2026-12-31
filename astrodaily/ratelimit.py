@@ -15,6 +15,7 @@ _lock = threading.Lock()
 _hits: dict[tuple[str, str], deque[float]] = {}
 _MAX_KEYS = 50_000
 _calls = 0
+_longest = 60.0  # the longest window in use: nothing younger than this is cleared away
 
 
 def reset() -> None:
@@ -36,11 +37,12 @@ def client_ip(request: Request, settings: Settings) -> str:
 
 def _check(scope: str, key: str, limit: int, window: float, now: float) -> float | None:
     """Record a hit. Returns None if allowed, else seconds until the next slot frees up."""
-    global _calls
+    global _calls, _longest
     with _lock:
+        _longest = max(_longest, window)
         _calls += 1
         if _calls % 1000 == 0 or len(_hits) > _MAX_KEYS:
-            stale = [k for k, q in _hits.items() if not q or q[-1] <= now - window]
+            stale = [k for k, q in _hits.items() if not q or q[-1] <= now - _longest]
             for k in stale:
                 del _hits[k]
         q = _hits.setdefault((scope, key), deque())
@@ -50,6 +52,16 @@ def _check(scope: str, key: str, limit: int, window: float, now: float) -> float
             return max(q[0] + window - now, 0.0)
         q.append(now)
         return None
+
+
+def hit(scope: str, key: str, limit: int, window: float) -> None:
+    """Count one call by ``key`` (an account, say) and raise 429 when it has had ``limit`` in ``window`` seconds."""
+    if not get_settings().rate_limit_enabled:
+        return
+    wait = _check(scope, key, limit, window, time.monotonic())
+    if wait is not None:
+        raise HTTPException(status_code=429, detail="Too many requests. Please slow down.",
+                            headers={"Retry-After": str(int(wait) + 1)})
 
 
 def limit(scope: str, per_minute_attr: str):

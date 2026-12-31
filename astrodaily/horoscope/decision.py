@@ -1,4 +1,4 @@
-"""Dhruv's one free answer for an account behind the hard paywall ("What are you deciding?").
+"""Dhruv's one free answer for an account behind the hard paywall ("What's on your mind?").
 
 Three short messages put together from fixed sentences and the person's own computed facts: Moon star, the house of the
 question and its lord, the running dasha, the match, the date check. No model writes any of it. The dates it points to are
@@ -13,15 +13,18 @@ from ..calc import dasha, ephem, matching, muhurta, names, zodiac
 from ..calc.transits import house_from
 from ..content import match_text, plain
 from ..models import BirthProfile
+from . import decision_topics as extra
 from . import love_reading, service
 
-Choice = Literal["marriage", "job", "money", "date"]
+# "marriage" needs the other person's birth details; "single" and "trouble" are love without them. "date" is the older
+# "is this day good" question, which released apps and the new app both still ask.
+Choice = Literal["marriage", "job", "money", "date", "single", "trouble", "family", "studies", "other"]
 Pair = tuple[str, str]  # (English, Hindi)
 
-HOUSE: dict[str, int] = {"job": 10, "marriage": 7, "money": 2}
+HOUSE: dict[str, int] = {"job": 10, "marriage": 7, "money": 2, **extra.HOUSE}
 # What the dates are for once unlocked. There is no classical "invest" rule here, so money shows buying and signing.
 DATE_TASKS: dict[str, tuple[str, ...]] = {
-    "job": ("job",), "marriage": ("marriage",), "money": ("property", "vehicle", "business")}
+    "job": ("job",), "marriage": ("marriage",), "money": ("property", "vehicle", "business"), **extra.DATE_TASKS}
 WANTED = 3
 _STEP, _HORIZON = 31, 800  # days: marriage can have no date for months (Chaturmas, Kharmas, Venus or Jupiter set)
 ORDER = {"avoid": 0, "okay": 1, "good": 2, "best": 3}
@@ -44,12 +47,14 @@ _QUESTION: dict[str, Pair] = {
     "job": ("Should I take this step at work?", "क्या मुझे काम में यह कदम उठाना चाहिए?"),
     "money": ("Should I buy or invest now?", "क्या मुझे अभी खरीदना या निवेश करना चाहिए?"),
     "date": ("Is {day} good for {task}?", "क्या {day} {task} के लिए अच्छा दिन है?"),
+    **extra.QUESTION,
 }
 _WHEN: dict[str, Pair] = {
     "marriage": ("Your dates for the wedding", "शादी के लिए आपकी तारीखें"),
     "job": ("Your dates to say yes and to join", "हाँ कहने और जॉइन करने की आपकी तारीखें"),
     "money": ("Your dates to buy a home or vehicle, or start a business",
               "घर या वाहन खरीदने, या व्यापार शुरू करने की आपकी तारीखें"),
+    **extra.WHEN,
 }
 
 # One line per Moon sign, shortened from chart_meanings.json (sign_overrides, Moon).
@@ -72,8 +77,10 @@ _HOUSE_PLANET: dict[str, Pair] = {
     "job": ("Your career planet", "आपके करियर का ग्रह"),
     "marriage": ("Your marriage planet", "आपके विवाह का ग्रह"),
     "money": ("Your money planet", "आपके धन का ग्रह"),
+    **extra.HOUSE_PLANET,
 }
-_TOPIC: dict[str, Pair] = {"job": ("career", "करियर"), "marriage": ("marriage", "विवाह"), "money": ("money", "धन")}
+_TOPIC: dict[str, Pair] = {"job": ("career", "करियर"), "marriage": ("marriage", "विवाह"), "money": ("money", "धन"),
+                            **extra.TOPIC_WORD}
 
 # What the running sub-period favours, shortened from chart_meanings.json (dasha).
 _ADVICE: dict[str, Pair] = {
@@ -299,16 +306,17 @@ def _event_when(event: Event) -> Pair:
 
 
 def compose(choice: Choice, name: str, profile: BirthProfile, moment: datetime, partner: BirthProfile | None = None,
-            event: Event | None = None) -> dict:
+            event: Event | None = None, topic: str | None = None) -> dict:
     """The question, three messages and what the locked card promises, each as {"en", "hi"}."""
     me = _person(profile)
+    theme = (topic or "general") if choice == "other" else choice
     if choice == "date":
         assert event is not None
         question = _fill(_QUESTION["date"], day=day_text(event.day.date), task=TASK_NAME[event.task])
         messages, when = _event_messages(name, me, event), _event_when(event)
     else:
-        question, when = _QUESTION[choice], _WHEN[choice]
-        now_line = _now_line(me, moment, choice)
+        question, when = _QUESTION[theme], _WHEN[theme]
+        now_line = _now_line(me, moment, theme)
         if choice == "marriage":
             assert partner is not None
             question = _fill(question, name=partner.label)
@@ -319,20 +327,24 @@ def compose(choice: Choice, name: str, profile: BirthProfile, moment: datetime, 
             messages = [first, _match_line(me, other),
                         now_line or _join(_jupiter_line(me.sign, moment), _TIMING)]
         elif me.chart is not None:
-            lord = me.chart["houses"][HOUSE[choice] - 1]["lord"]
+            lord = me.chart["houses"][HOUSE[theme] - 1]["lord"]
             house = next(p["house"] for p in me.chart["planets"] if p["key"] == lord)
             planet = _fill(("{what} is {planet}, placed in {area}.", "{what} {planet} है। कुंडली में इसका क्षेत्र: {area}।"),
-                           what=_HOUSE_PLANET[choice], planet=_planet(lord), area=plain.HOUSE_AREA[house])
+                           what=_HOUSE_PLANET[theme], planet=_planet(lord), area=plain.HOUSE_AREA[house])
             messages = [_join(_moon_line(name, me), planet),
                         now_line or _jupiter_line(me.sign, moment),
-                        _next_line(me, moment) or _join(_saturn_line(me.sign, moment), _TIMING)]
+                        _join(extra.TIP[theme], _TIMING) if theme in extra.TIP
+                        else _next_line(me, moment) or _join(_saturn_line(me.sign, moment), _TIMING)]
         else:
             messages = [_join(_moon_line(name, me), _fill((
                             "Without your {lacks} I read from your Moon sign.",
                             "{lacks} न होने से मैं आपकी चंद्र राशि से देखता हूँ।"), lacks=me.lacks)),
                         _jupiter_line(me.sign, moment),
-                        _join(_saturn_line(me.sign, moment), _TIMING)]
-    return {"question": _out(question), "messages": [_out(m) for m in messages], "when_line": _out(when)}
+                        _join(_saturn_line(me.sign, moment), extra.TIP.get(theme, _TIMING))]
+    texts = {"question": _out(question), "messages": [_out(m) for m in messages], "when_line": _out(when)}
+    if choice == "other":
+        texts["topic"] = theme  # which dates to show once paid; the person's own words are not kept
+    return texts
 
 
 def _out(p: Pair) -> dict[str, str]:

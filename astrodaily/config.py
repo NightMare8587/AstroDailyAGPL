@@ -150,6 +150,7 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = 10
     rate_limit_default_per_minute: int = 120
     rate_limit_chat_per_minute: int = 10
+    rate_limit_understand_per_account_hour: int = 30  # "Something else" questions: room for many honest rewrites
     # Header holding the real client IP, set by the platform's proxy. Railway overwrites any value the
     # client sends in X-Real-IP, so it is safe to trust there. Default: x-real-ip in production, none locally.
     client_ip_header: str | None = None

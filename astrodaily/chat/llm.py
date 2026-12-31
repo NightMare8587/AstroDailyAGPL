@@ -37,9 +37,11 @@ class LlmClient(Protocol):
 
 
 class GeminiClient:
-    def __init__(self, api_key: str, model: str, max_output_tokens: int = 600, timeout: int = 30, session=None):
+    def __init__(self, api_key: str, model: str, max_output_tokens: int = 600, timeout: int = 30, session=None,
+                 temperature: float = 0.6):
         self.api_key, self.model = api_key, model
         self.max_output_tokens, self.timeout = max_output_tokens, timeout
+        self.temperature = temperature
         if session is None:
             import requests
             session = requests.Session()
@@ -57,7 +59,7 @@ class GeminiClient:
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user" if t.role == "user" else "model", "parts": parts(t)}
                          for t in turns],
-            "generationConfig": {"maxOutputTokens": self.max_output_tokens, "temperature": 0.6},
+            "generationConfig": {"maxOutputTokens": self.max_output_tokens, "temperature": self.temperature},
         }
 
     def stream(self, system: str, turns: list[Turn]) -> Iterator[str | LlmResult]:
