@@ -1,11 +1,20 @@
 """Backend configuration, read from environment variables (see .env.example)."""
+import logging
+import re
 from datetime import datetime
 from functools import lru_cache
 
-from pydantic import Field, field_validator
+from pydantic import Field, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
+
+_log = logging.getLogger(__name__)
+
+
+def _build_number(text: str) -> int | None:
+    text = text.strip()
+    return int(text) if re.fullmatch(r"[0-9]{1,10}", text) else None
 
 
 class Settings(BaseSettings):
@@ -55,6 +64,12 @@ class Settings(BaseSettings):
     # Its captions as JSON, [{"from": 0.3, "to": 2.3, "text": "..."}]. Empty: those of the built-in clip, none for another address.
     paywall_video_captions: str = ""
 
+    # App updates (docs/app-update.md), as Android build numbers. Builds below UPDATE_SOFT_BELOW are offered the update;
+    # builds below UPDATE_HARD_BELOW, or listed in UPDATE_HARD_BUILDS (comma separated), must take it. Unset: off.
+    update_soft_below: int | None = None
+    update_hard_below: int | None = None
+    update_hard_builds: str = ""
+
     # Subscriptions: which one gateway sells. "none": purchases are refused; "google": Google Play; "razorpay": Razorpay
     # auto-pay, offered only to apps that can open it; "fake": a stand-in store for testing (never with real users).
     billing_provider: str = "none"
@@ -92,7 +107,7 @@ class Settings(BaseSettings):
     # What a person without a subscription gets.
     chat_free_daily_message_limit: int = 3    # user messages per rolling 24 hours; paying users get chat_daily_message_limit
     chat_free_topic_message_limit: int = 3    # extra messages per 24 hours for chats opened from a screen ("Ask about this"); they do not use the main allowance
-    chat_topic_message_limit: int = 10       # the same for paying users
+    chat_topic_message_limit: int = 30       # the same for paying users
     free_calendar_days_ahead: int = 1         # days after today a free account can open (1 = today and tomorrow)
     datecheck_free_tasks: str = "travel,celebration,job"  # the "pick a date" activities a free account can check (comma separated); the rest are Premium
     daily_horoscope_requires_premium: bool = True  # the written paragraph, the planet cards and the time windows
@@ -132,6 +147,31 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v
+
+    # A mistake in one of these must only switch it off, never stop the server from starting.
+    @field_validator("update_soft_below", "update_hard_below", mode="before")
+    @classmethod
+    def _build_or_off(cls, v: object, info: ValidationInfo) -> int | None:
+        if v is None or not str(v).strip():
+            return None
+        number = _build_number(str(v))
+        if number is None:
+            _log.warning("%s is not a build number, so it is off", info.field_name.upper())
+        return number
+
+    @field_validator("update_hard_builds", mode="before")
+    @classmethod
+    def _builds_or_off(cls, v: object) -> str:
+        text = "" if v is None else str(v)
+        parts = [part for part in text.split(",") if part.strip()]
+        if any(_build_number(part) is None for part in parts):
+            _log.warning("UPDATE_HARD_BUILDS is not a list of build numbers, so it is off")
+            return ""
+        return text
+
+    @property
+    def update_hard_build_set(self) -> set[int]:
+        return {n for part in self.update_hard_builds.split(",") if (n := _build_number(part)) is not None}
 
     def ip_header(self) -> str | None:
         if self.client_ip_header is not None:

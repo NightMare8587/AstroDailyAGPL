@@ -95,7 +95,7 @@ def test_dhruv_screen_turn_leaves_premium_main_allowance_available(ready, fake_s
     assert buy(api, headers).status_code == 200
     use_llm(FakeLlm())
     cid = welcome(api, headers).json()["conversation_id"]
-    assert say(api, headers, cid, topic="week", topic_note="Overview").json()["remaining_today"] == 9
+    assert say(api, headers, cid, topic="week", topic_note="Overview").json()["remaining_today"] == 29
     reply = say(api, headers, cid).json()
     assert reply["remaining_today"] == 29 and "retry_after_seconds" not in reply
 

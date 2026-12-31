@@ -2,6 +2,7 @@ from fastapi import Depends, FastAPI
 
 from . import __version__
 from .api.admin_routes import router as admin_router
+from .api.app_routes import router as app_router
 from .api.auth_routes import router as auth_router
 from .api.billing_routes import router as billing_router
 from .api.chat_routes import quick_ask_router, router as chat_router
@@ -42,6 +43,7 @@ paid = [Depends(gate)]
 
 app = FastAPI(title="AstroDaily API", version=__version__)
 app.include_router(router)
+app.include_router(app_router)
 app.include_router(auth_router)
 app.include_router(user_router)
 app.include_router(export_router)
