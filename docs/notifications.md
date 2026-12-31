@@ -35,6 +35,28 @@ A requested worship reminder goes out from 07:00 and is exempt from the cap. Dhr
 20:30. Other devices use the original timetable and delivery format. Premium offers and custom messages use
 the app's copy and delivery format.
 
+Each message is one fact from the chart or the calendar, what it is about, and one easy question with two or three
+answers to tap (`notify/dhruv_texts.py`, at least three wordings per type and language, never the same one twice in a row
+for a person). The worship reminder keeps its own words, without a question.
+
+**Follow-ups** (`notify/followups.py`): for an event the person accepted, good luck at 08:00 that day and "how did it go?"
+at 19:00, or at 11:00 the day after a trip or an event of several days. They count in the daily limit and go first: their
+places are kept from the morning on, and the question goes before the good wishes. Not sent when the person already said how it went or
+that it was called off. The push only says "Dhruv has a question for you"; its `type` is `followup`.
+
+**Quiet when ignored.** `POST /v1/me/dhruv/seen` says Dhruv's message or tab was opened; a message to Dhruv counts too.
+After three of his messages in a row that were neither, he writes at most once in seven days; after three more, not at all
+until the person opens or writes to him. Only for accounts that ever called `seen`. Follow-ups, worship and fast reminders
+are not held back and do not count.
+
+**`dhruv_frequency`** in `GET`/`PUT /v1/me/notifications`: `daily` (default), `important` (follow-ups, birthday, a new life
+period, big planet changes; at most one a day, not counting follow-ups) or `off` (Dhruv starts nothing, follow-ups included). Worship and fast
+reminders have their own switches: neither setting stops them, and they do not use the one message of `important`. The
+limit of two a day (worship not counted) and the hours stay the same for them.
+
+**Totals:** `python -m astrodaily.tools.dhruv_stats [--days 14]` prints, per message type, sent, seen, answered within 24
+hours and answered with a chip, and the accounts by frequency and by quiet state. It only reads.
+
 ## The morning message: "see how <planet> affects you today"
 With a birth time, the daily message names the area of the day with the highest score and the planet behind it
 (Career: Saturn, Money: Jupiter, Relationships: Venus, Health and energy: Mars, Mind and learning: Mercury), for example

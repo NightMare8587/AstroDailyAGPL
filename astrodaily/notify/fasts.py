@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from ..calc.fasts import FastDay, normalize_fast_kinds, upcoming_fasts
 from ..models import NotificationPrefs, User, primary_profile
 from .dispatch import RunResult, deliver_reminder, user_location
+from .dhruv_texts import Line
 from .sender import Push, Sender
 
 log = logging.getLogger("astrodaily.notify")
@@ -56,11 +57,6 @@ def fast_push(fast: FastDay, lang: str) -> Push:
                 if hi
                 else f"{fast.name_en}. Tap to see parana timing."
             )
-        dhruv_body = (
-            f"कल {fast.name_hi} है। यदि आप व्रत रखते हैं, तो पारण और समय के लिए फ़ास्ट हेल्पर देख सकते हैं।"
-            if hi
-            else f"Tomorrow is {fast.name_en}. You can check your parana window in the Fast Helper."
-        )
     elif fast.kind == "pradosh":
         title = "कल प्रदोष व्रत है" if hi else "Pradosh tomorrow"
         if fast.pradosh_kaal is not None and fast.pradosh_kaal.end is not None:
@@ -72,11 +68,6 @@ def fast_push(fast: FastDay, lang: str) -> Push:
             )
         else:
             body = f"{fast.name_hi}। समय देखने के लिए टैप करें।" if hi else f"{fast.name_en}. Tap to see Pradosh Kaal."
-        dhruv_body = (
-            f"कल {fast.name_hi} है। शाम के प्रदोष काल का समय ऐप में तैयार है।"
-            if hi
-            else f"Tomorrow is {fast.name_en}. Evening Pradosh Kaal timings for your city are ready."
-        )
     elif fast.kind == "sankashti":
         title = "कल संकष्टी चतुर्थी है" if hi else "Sankashti Chaturthi tomorrow"
         if fast.moonrise is not None:
@@ -84,11 +75,6 @@ def fast_push(fast: FastDay, lang: str) -> Push:
             body = f"चंद्रोदय {mr}।" if hi else f"Moonrise at {mr}."
         else:
             body = "चंद्रोदय का समय देखने के लिए टैप करें।" if hi else "Tap to see moonrise timing."
-        dhruv_body = (
-            "कल संकष्टी चतुर्थी है। आपके शहर के चंद्रोदय का समय ऐप में है।"
-            if hi
-            else "Tomorrow is Sankashti Chaturthi. Moonrise timing for your city is ready in the app."
-        )
     else:  # purnima
         title = "कल पूर्णिमा है" if hi else "Purnima tomorrow"
         if fast.moonrise is not None:
@@ -96,16 +82,11 @@ def fast_push(fast: FastDay, lang: str) -> Push:
             body = f"चंद्रोदय {mr}।" if hi else f"Moonrise at {mr}."
         else:
             body = "चंद्रोदय का समय देखने के लिए टैप करें।" if hi else "Tap to see moonrise timing."
-        dhruv_body = (
-            "कल पूर्णिमा है। आपके शहर के चंद्रोदय का समय ऐप में है।"
-            if hi
-            else "Tomorrow is Purnima. Moonrise timing for your city is ready in the app."
-        )
     return Push(
         title,
         body,
         {"type": "fast", "fast": fast.kind, "date": fast.date.isoformat(), "click_action": "fasts"},
-        dhruv_body=dhruv_body,
+        dhruv=Line(f"fast_{fast.kind}", {"name": fast.name_hi if hi else fast.name_en}),
     )
 
 

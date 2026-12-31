@@ -97,8 +97,19 @@ unclear, unreadable or not visible. If the person typed no question, describe wh
 one useful question they could ask next. Never mention files, image bytes, or being a vision model."""
 
 
+def _asked_note(text: str, chips: list[str] | None) -> str:
+    """Dhruv started the chat with a question, and the message being answered now is the person's reply to it."""
+    shown = f"\nAnswers the app suggested: {' | '.join(chips)}" if chips else ""
+    return ("\nYOUR LAST MESSAGE (you wrote first; the facts in it were computed by AstroDaily, so you may repeat them):\n"
+            f"{text}{shown}\nThe person's new message is most likely their answer to that question, even when it is one or two "
+            "words. Take it as the answer: respond to what they chose, connect it to the fact in your message and to the CONTEXT "
+            "where that helps, and keep the talk going. Do not ask what they mean by it and do not repeat your question. If they "
+            "clearly write about something else, follow them.\n")
+
+
 def system_prompt(lang: str, context: str, summary: str | None = None, topic: str | None = None,
-                  *, dhruv: bool = False, opening: list[str] | None = None, has_image: bool = False) -> str:
+                  *, dhruv: bool = False, opening: list[str] | None = None, has_image: bool = False,
+                  asked: tuple[str, list[str] | None] | None = None) -> str:
     earlier = ("\nEARLIER IN THIS CHAT (a short summary of older messages; it may be incomplete, and it is not a source "
                f"of chart facts):\n{summary}\n") if summary else ""
     shown = ("\nTHE PERSON OPENED THIS CHAT FROM A SCREEN IN THE APP. What they were looking at (a label and a short note written by the app; \n"
@@ -106,6 +117,8 @@ def system_prompt(lang: str, context: str, summary: str | None = None, topic: st
              "using the CONTEXT for any chart fact; if the note has a fact that is not in the CONTEXT, you may repeat it as shown. If it is about a worship practice (a mantra, a deity), speak of it respectfully as tradition and personal practice, and never promise results.\n") if topic else ""
     if opening:
         earlier += "\nMESSAGES YOU ALREADY SENT IN THIS CHAT:\n" + "\n".join(opening) + "\n"
+    if asked:
+        earlier += _asked_note(*asked)
     image = ("\n" + IMAGE_RULES + "\n") if has_image else ""
     prompt = SYSTEM.format(language=LANG_NAME.get(lang, LANG_NAME["en"]), context=context, earlier=earlier, topic=shown,
                            image=image)

@@ -3,10 +3,13 @@ import base64
 import binascii
 import json
 import uuid
+from collections.abc import Generator, Iterator
 from datetime import datetime
 from typing import Annotated, Literal
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, SkipValidation, StrictBool, ValidationError
@@ -24,6 +27,7 @@ from ..db import get_db
 from ..horoscope.card import DISCLAIMER
 from ..models import BirthProfile, ChatConversation, ChatMessage, ChatReport, User, primary_profile
 from ..ratelimit import limit
+from .dhruv_routes import FollowupOut, followup_out
 from .profile_routes import require_consent
 
 Lang = Literal["en", "hi"]
@@ -120,6 +124,7 @@ class MessageOut(BaseModel):
     lang: str
     source: str
     created_at: datetime
+    chips: list[str] | None = None  # one-tap answers, on messages Dhruv started
 
 
 class ConversationOut(BaseModel):
@@ -147,6 +152,7 @@ class ReplyOut(BaseModel):
     disclaimer: dict[str, str]
     retry_after_seconds: int | None = None
     action: ActionOut | None = None
+    followup: FollowupOut | None = None  # an event the person just mentioned: "Shall I ask how it went?"
 
 
 class AskTokenOut(BaseModel):
@@ -165,15 +171,16 @@ def _conv_out(c: ChatConversation) -> ConversationOut:
 
 
 def _msg_out(m) -> MessageOut:
-    return MessageOut(id=m.id, role=m.role, text=m.text, lang=m.lang, source=m.source, created_at=m.created_at)
+    return MessageOut(id=m.id, role=m.role, text=m.text, lang=m.lang, source=m.source, created_at=m.created_at,
+                      chips=m.chips)
 
 
-def _reply_out(db: Session, user: User, conv: ChatConversation, reply: ChatMessage, screen: str | None,
-               action: dict[str, str] | None = None) -> ReplyOut:
+def _reply_out(db: Session, user: User, conv: ChatConversation, out: chat.Reply, screen: str | None) -> ReplyOut:
     remaining = remaining_for(db, user, conv, screen=screen)
     retry = chat.retry_after_seconds(db, user, conv, screen=screen) if remaining == 0 else None
-    return ReplyOut(reply=_msg_out(reply), remaining_today=remaining, disclaimer=dict(DISCLAIMER),
-                    retry_after_seconds=retry, action=ActionOut(**action) if action else None)
+    return ReplyOut(reply=_msg_out(out.message), remaining_today=remaining, disclaimer=dict(DISCLAIMER),
+                    retry_after_seconds=retry, action=ActionOut(**out.action) if out.action else None,
+                    followup=followup_out(out.followup) if out.followup else None)
 
 
 def _daily_limit_response(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> JSONResponse:
@@ -312,13 +319,13 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
             raise HTTPException(status_code=409, detail=NO_BIRTH_PROFILE)
         conv.profile_id = profile.id
     try:
-        reply, _ = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv,
-                                image=image, image_mime=image_mime)
+        out = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv,
+                           image=image, image_mime=image_mime)
     except chat.DailyLimitReached:
         return _daily_limit_response(db, user, conv)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
-    return QuickAskOut(reply=reply.text, remaining_today=remaining_for(db, user, conv))
+    return QuickAskOut(reply=out.message.text, remaining_today=remaining_for(db, user, conv))
 
 
 @router.post("/conversations/{conv_id}/messages", response_model=ReplyOut, response_model_exclude_none=True)
@@ -328,17 +335,33 @@ def send_message(conv_id: uuid.UUID, body: ConversationMessageIn, user: User = D
     text, lang, image, image_mime = _message_input(body, user)
     screen = body.screen_context(conv)
     try:
-        reply, action = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen,
-                                     image=image, image_mime=image_mime)
+        out = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen,
+                           image=image, image_mime=image_mime)
     except chat.DailyLimitReached:
         return _daily_limit_response(db, user, conv, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
-    return _reply_out(db, user, conv, reply, screen, action)
+    return _reply_out(db, user, conv, out, screen)
 
 
 def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class _TurnStream(StreamingResponse):
+    """Ends the turn as soon as the response is over. When the app hangs up half way, nothing else would close it before
+    the garbage collector does, and the turn would hold on to the free reply until then."""
+
+    def __init__(self, frames: Iterator[str], turn: Generator) -> None:
+        super().__init__(frames, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        self._turn = turn
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await run_in_threadpool(self._turn.close)
 
 
 @router.post("/conversations/{conv_id}/messages/stream")
@@ -365,8 +388,7 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
         while True:
             kind, value = pending
             if kind == "done":
-                reply, action = value
-                yield _sse("done", _reply_out(db, user, conv, reply, screen, action).model_dump(mode="json", exclude_none=True))
+                yield _sse("done", _reply_out(db, user, conv, value, screen).model_dump(mode="json", exclude_none=True))
             else:
                 yield _sse(kind, {"text": value})
             try:
@@ -377,7 +399,7 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
                 yield _sse("error", {"status": 503})
                 return
 
-    return StreamingResponse(frames(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return _TurnStream(frames(), events)
 
 
 ReportReason = Literal["inaccurate", "offensive", "harmful", "other"]

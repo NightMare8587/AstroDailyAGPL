@@ -41,6 +41,8 @@ class User(Base):
 
     # When an app that knows the hard paywall first opened it for this account (see billing/paywall.py).
     paywall_gated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The last time the app said Dhruv's message or tab was opened. Null: this app never reports it (an older one).
+    dhruv_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # The user's home city, picked once from place search. Cleared automatically if the place is removed.
     home_place_id: Mapped[int | None] = mapped_column(
@@ -77,6 +79,8 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", order_by="ChatReport.created_at"
     )
     subscriptions: Mapped[list["Subscription"]] = relationship(cascade="all, delete-orphan")
+    followups: Mapped[list["DhruvFollowup"]] = relationship(
+        cascade="all, delete-orphan", passive_deletes=True, order_by="DhruvFollowup.event_date")
     decision_answer: Mapped["DecisionAnswer | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False)
 
@@ -270,6 +274,8 @@ class NotificationPrefs(Base):
     # fasts the user keeps (comma-separated: ekadashi, pradosh, sankashti, purnima)
     fasts: Mapped[str] = mapped_column(String(64), default="", server_default="")
     offers_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # how often Dhruv may start a chat: daily | important | off (see notify/dispatch.py)
+    dhruv_frequency: Mapped[str] = mapped_column(String(10), default="daily", server_default="daily")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")
@@ -301,6 +307,12 @@ class NotificationLog(Base):
     local_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(12))  # sending, sent, failed, no_device
     attempts: Mapped[int] = mapped_column(SmallInteger, default=1)
+    # Only for messages Dhruv started: which wording ("planet:2"), and whether the person opened or answered it.
+    template: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    free_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # its one free reply was taken
+    chip_reply: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -388,9 +400,29 @@ class ChatMessage(Base):
     model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tokens_in: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tokens_out: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chips: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)  # one-tap answers to Dhruv's question
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     conversation: Mapped[ChatConversation] = relationship(back_populates="messages")
+
+
+class DhruvFollowup(Base):
+    """An upcoming event the person told Dhruv about, so he can wish them luck and ask how it went. Personal data: only
+    "offered" until the person says yes, removed when they say no, with the chat, with the account, and 30 days after
+    the event. Included in the export."""
+    __tablename__ = "dhruv_followups"
+    __table_args__ = (UniqueConstraint("user_id", "kind", "event_date", name="uq_dhruv_followup_event"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("chat_conversations.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # one of chat/followups.py KINDS
+    label: Mapped[str] = mapped_column(String(60))
+    event_date: Mapped[date] = mapped_column(Date)  # the person's local date
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # the last day, when it takes several
+    status: Mapped[str] = mapped_column(String(10))  # offered | accepted
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class DailyHoroscope(Base):

@@ -226,7 +226,7 @@ def test_confirmed_push_payload_matches_one_persisted_message_across_devices_and
     assert sent.data["click_action"] == "dhruv"
     assert sent.data["conversation_id"] == str(chat.id) and sent.data["type"] == "daily"
     assert sent.data["dhruv"] == "1" and sent.data["title"] == "Dhruv"
-    assert "मेरा ध्यान" in msg.text and msg.lang == "hi"
+    assert msg.text.endswith("?") and msg.lang == "hi" and 2 <= len(msg.chips) <= 3
     assert db.scalar(select(func.count(ChatUsage.id))) == 0
     fcm_sender, transport = fcm(FakeResp(200))
     assert fcm_sender.send(TOKEN_A, sent) == "ok"

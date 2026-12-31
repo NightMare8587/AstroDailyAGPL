@@ -5,6 +5,8 @@ import logging
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from .dhruv_texts import Line
+
 log = logging.getLogger("astrodaily.notify")
 
 Outcome = Literal["ok", "dead_token", "retry", "error"]
@@ -16,8 +18,9 @@ class Push:
     title: str
     body: str
     data: dict[str, str]
-    dhruv_body: str | None = None
+    dhruv: Line | None = None  # what Dhruv writes in the chat, for devices that show him (see dhruv_texts.py)
     data_only: bool = False
+    private: bool = False  # the notification shows ``body``; only the chat has Dhruv's text
 
 
 class Sender(Protocol):

@@ -3,8 +3,9 @@ import logging
 import math
 import re
 from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta, timezone
 from itertools import takewhile
 
 from sqlalchemy import func, select
@@ -12,9 +13,11 @@ from sqlalchemy.orm import Session
 
 from ..billing.service import chat_limit, chat_topic_limit
 from ..config import get_settings
-from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, User
+from ..horoscope.service import today_in
+from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, DhruvFollowup, User
+from . import dhruv, followups
 from .dhruv import KIND as DHRUV
-from .context import build_context, has_usable_match
+from .context import build_context, day_location, has_usable_match
 from .llm import LlmClient, LlmError, LlmResult, Turn
 from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
 from .safety import CRISIS_REPLY, FALLBACK_REPLY, breaks_tone_rules, is_crisis
@@ -75,6 +78,40 @@ class _Prep:
     system: str = ""
     turns: list[Turn] | None = None
     action: dict[str, str] | None = None
+    # Follow-ups: the extra instruction, the person's local date, and what they wrote just before.
+    note: str = ""
+    today: date | None = None
+    said: list[str] = field(default_factory=list)
+
+
+@dataclass
+class _Free:
+    """The reply to a message Dhruv started: which one, and whether this turn is its free reply."""
+    started: dhruv.Started | None = None
+    claim: datetime | None = None
+    stored: bool = False
+
+
+@dataclass
+class Reply:
+    message: ChatMessage
+    action: dict[str, str] | None = None
+    followup: DhruvFollowup | None = None
+
+
+@contextmanager
+def _free_reply(db: Session, conv: ChatConversation, screen: str | None) -> Iterator[_Free]:
+    """The first reply to a message Dhruv started does not use the allowance. A question about a screen is not a reply
+    to it. When the turn fails, or the person leaves before it is stored, the free reply is given back."""
+    free = _Free()
+    if conv.kind == DHRUV and screen is None:
+        free.started = dhruv.unanswered(db, conv)
+        free.claim = dhruv.claim_free_reply(db, free.started)
+    try:
+        yield free
+    finally:
+        if free.claim is not None and not free.stored:
+            dhruv.release_free_reply(db, free.started, free.claim)
 
 
 def stored_text(text: str, has_image: bool) -> str:
@@ -97,13 +134,13 @@ def mentions_saved_person(user: User, profile: BirthProfile, said: list[str]) ->
 
 def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
              dhruv_client: bool, screen: str | None, *, image: bytes | None = None,
-             image_mime: str | None = None) -> _Prep:
+             image_mime: str | None = None, free: bool = False) -> _Prep:
     """The checks and the prompt, before anything is asked of the model. [text] is already the stored text."""
     s = get_settings()
     crisis = is_crisis(text)
     topic = screen is not None or bool(conv.topic)
     # The daily cap protects cost; it must never stand between a person in distress and the helpline answer.
-    if not crisis and messages_today(db, user, topic=topic) >= _limit_for(user, topic):
+    if not crisis and not free and messages_today(db, user, topic=topic) >= _limit_for(user, topic):
         raise DailyLimitReached
     if crisis:
         return _Prep(True, topic)
@@ -119,12 +156,21 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     # Saved people's details leave the server only when the chat is about them.
     said = [text, screen or "", *(t.text for t in history)]
     include_matches = any(wants_compatibility(t) for t in said) or mentions_saved_person(user, profile, said)
+    last = messages[-1] if messages and screen is None else None
+    asked = (last.text, last.chips) if last is not None and last.notification_log_id is not None else None
     system = system_prompt(lang, build_context(user, profile, include_matches=include_matches), conv.summary, screen if screen is not None else _topic(conv),
-                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None)
+                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None, asked=asked)
     action = None
     if wants_compatibility(text) and not has_usable_match(user, profile):
         action = {"type": "open_match"}
-    return _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action)
+    prep = _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action)
+    # Only in Dhruv's own chat: that is where he would ask. Not for someone who wants him to start nothing.
+    prefs = user.notification_prefs
+    if followups.enabled() and conv.kind == DHRUV and (prefs is None or prefs.dhruv_frequency != "off"):
+        prep.today = today_in(day_location(user, profile).timezone)
+        prep.note = followups.prompt_note(prep.today)
+        prep.said = [t.text for t in history if t.role == "user"][-2:]
+    return prep
 
 
 def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
@@ -134,6 +180,8 @@ def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
     """The tone check on a finished answer: one retry with a stern note, then a fixed fallback."""
+    if not result.text:  # nothing but the silent event line: ask once more, without that instruction
+        result = client.generate(prep.system, prep.turns)
     if breaks_tone_rules(result.text):
         log.info("model reply broke tone rules; retrying once")
         result = client.generate(prep.system + RETRY_NOTE, prep.turns)
@@ -142,11 +190,25 @@ def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tu
     return result.text, "model", result
 
 
+def _without_marker(prep: _Prep, result: LlmResult) -> tuple[LlmResult, list[str]]:
+    """The reply as the person may see it, and the event lines the model added."""
+    if not prep.note:
+        return result, []
+    text, notes = followups.split_marker(result.text)
+    return replace(result, text=text.strip()), notes
+
+
 def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str, source: str,
-           result: LlmResult | None, *, topic: bool) -> ChatMessage:
+           result: LlmResult | None, prep: _Prep, free: _Free, notes: list[str] | None = None) -> Reply:
     now = datetime.now(timezone.utc)
     conv.messages.append(ChatMessage(role="user", text=text, lang=lang, source="user", created_at=now))
-    db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=topic))
+    if free.claim is None:
+        db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=prep.topic))
+    if conv.kind == DHRUV:
+        dhruv.mark_seen(db, conv.user_id, now)
+        # A send that found the free reply taken leaves it alone: the one that took it may still fail and give it back.
+        if free.started is not None and (free.claim is not None or now > free.started.free_until):
+            dhruv.mark_replied(db, free.started, text, now)
     msg = ChatMessage(role="assistant", text=reply, lang=lang, source=source, model=result.model if result else None,
                       tokens_in=result.tokens_in if result else None, tokens_out=result.tokens_out if result else None,
                       created_at=now + timedelta(microseconds=1))
@@ -154,8 +216,14 @@ def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str
     if conv.title is None:
         conv.title = _title(text)
     conv.updated_at = now
+    followup = None
+    event = followups.find_event(notes, text, prep.said, reply, prep.today) if notes and source == "model" else None
+    if event is not None:
+        db.flush()
+        followup = followups.offer(db, conv.user_id, conv.id, event, prep.today, now + timedelta(microseconds=1))
     db.commit()
-    return msg
+    free.stored = True
+    return Reply(msg, prep.action, followup)
 
 
 def compact(db: Session, conv: ChatConversation, client: LlmClient | None) -> None:
@@ -181,20 +249,21 @@ def compact(db: Session, conv: ChatConversation, client: LlmClient | None) -> No
 
 def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
             *, dhruv_client: bool = False, screen: str | None = None, image: bytes | None = None,
-            image_mime: str | None = None) -> tuple[ChatMessage, dict[str, str] | None]:
-    """Store the user's message and the reply, and return (reply, optional app action). Raises DailyLimitReached, or
+            image_mime: str | None = None) -> Reply:
+    """Store the user's message and the reply, and return it with what goes with it. Raises DailyLimitReached, or
     LlmError when the model is unavailable (in which case nothing is stored, so the person can simply try again)."""
     shown = stored_text(text, image is not None)
-    prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime)
-    if prep.crisis:
-        msg = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
-        action = None
-    else:
-        reply, source, result = _checked(client, prep, client.generate(prep.system, prep.turns), lang)
-        msg = _store(db, conv, shown, lang, reply, source, result, topic=prep.topic)
-        action = prep.action
+    with _free_reply(db, conv, screen) as free:
+        prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime,
+                        free=free.claim is not None)
+        if prep.crisis:
+            out = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, prep, free)
+        else:
+            first, notes = _without_marker(prep, client.generate(prep.system + prep.note, prep.turns))
+            reply, source, result = _checked(client, prep, first, lang)
+            out = _store(db, conv, shown, lang, reply, source, result, prep, free, notes)
     compact(db, conv, client)
-    return msg, action
+    return out
 
 
 def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, lang: str, client: LlmClient | None,
@@ -202,28 +271,33 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
                    image_mime: str | None = None
                    ) -> Iterator[tuple[str, object]]:
     """The same turn as ``respond``, as events: ("delta", text) while the model writes, ("replace", text) if the tone
-    check swaps the finished answer for another, then ("done", (stored reply, action)). Nothing is stored unless it
+    check swaps the finished answer for another, then ("done", Reply). Nothing is stored unless it
     finishes."""
     shown = stored_text(text, image is not None)
-    prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime)
-    if prep.crisis:
-        msg = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, topic=prep.topic)
-        yield "replace", msg.text
-        yield "done", (msg, None)
-        compact(db, conv, client)
-        return
-    result = None
-    for piece in client.stream(prep.system, prep.turns):
-        if isinstance(piece, LlmResult):
-            result = piece
+    with _free_reply(db, conv, screen) as free:
+        prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime,
+                        free=free.claim is not None)
+        if prep.crisis:
+            out = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, prep, free)
+            yield "replace", out.message.text
         else:
-            yield "delta", piece
-    streamed = result.text
-    reply, source, result = _checked(client, prep, result, lang)
-    if reply != streamed:
-        yield "replace", reply
-    msg = _store(db, conv, shown, lang, reply, source, result, topic=prep.topic)
-    yield "done", (msg, prep.action)
+            result = None
+            marker = followups.MarkerFilter() if prep.note else None
+            for piece in client.stream(prep.system + prep.note, prep.turns):
+                if isinstance(piece, LlmResult):
+                    result = piece
+                elif marker is None:
+                    yield "delta", piece
+                elif safe := marker.feed(piece):
+                    yield "delta", safe
+            if marker is not None and (rest := marker.finish()):
+                yield "delta", rest
+            first, notes = _without_marker(prep, result)
+            reply, source, result = _checked(client, prep, first, lang)
+            if reply != first.text:
+                yield "replace", reply
+            out = _store(db, conv, shown, lang, reply, source, result, prep, free, notes)
+    yield "done", out
     compact(db, conv, client)
 
 

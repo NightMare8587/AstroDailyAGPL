@@ -43,6 +43,8 @@ class PrefsIn(BaseModel):
     extras_enabled: bool | None = Field(default=None, description="Birthday, Moon days, week preview, evening and bedtime tips: at most one a day")
     worship_enabled: bool | None = Field(default=None, description="The weekday worship reminder (off until turned on)")
     offers_enabled: bool | None = None
+    dhruv_frequency: Literal["daily", "important", "off"] | None = Field(
+        default=None, description="How often Dhruv may start a chat")
 
 
 class PrefsOut(BaseModel):
@@ -52,6 +54,7 @@ class PrefsOut(BaseModel):
     extras_enabled: bool
     worship_enabled: bool
     offers_enabled: bool
+    dhruv_frequency: str = "daily"
     fasts: list[str] = []
     language: str
     devices: list[DeviceOut]
@@ -84,6 +87,7 @@ def _prefs_out(user: User) -> PrefsOut:
         daily_enabled=enabled, daily_time=p.daily_time if p else time(7, 30),
         transit_enabled=transit, extras_enabled=extras, worship_enabled=worship, language=user.language,
         offers_enabled=p.offers_enabled if p else True,
+        dhruv_frequency=p.dhruv_frequency if p else "daily",
         fasts=normalize_fast_kinds(p.fasts if p else ""),
         devices=[_device_out(d) for d in user.devices],
         ready_to_send=bool((enabled or transit or extras or worship) and user.profiles and any(d.disabled_at is None for d in user.devices)),
@@ -110,6 +114,8 @@ def set_notifications(body: PrefsIn, user: User = Depends(require_consent),
         p.worship_enabled = body.worship_enabled
     if body.offers_enabled is not None:
         p.offers_enabled = body.offers_enabled
+    if body.dhruv_frequency is not None:
+        p.dhruv_frequency = body.dhruv_frequency
     if body.daily_time is not None:
         p.daily_time = body.daily_time.replace(second=0, microsecond=0, tzinfo=None)
     db.commit()

@@ -15,6 +15,7 @@ from ..calc.transits import STATION_PLANETS, house_from, next_ingress, next_stat
 from ..content import plain
 from ..models import NotificationPrefs, User, primary_profile
 from .dispatch import RunResult, deliver_reminder, user_location
+from .dhruv_texts import house_line
 from .sender import Push, Sender
 
 SEND_AT = time(9, 0)  # local time of the morning message
@@ -99,11 +100,9 @@ def transit_push(event: Event, moon_sign: int, lang: str) -> Push:
         extra = f" Ketu moves to {ketu}." if lang == "en" else f" केतु {ketu} में जाता है।"
     body = f"{BODY[event.kind][i].format(area=area)}{extra} {TAP[lang]}"
     title = TITLE[event.kind][i].format(planet=planet, sign=sign)
-    note = (f"{title}। आपकी कुंडली में इसका रिश्ता {area} से है। मैं इसे आपके साथ समझ सकता हूँ।"
-            if i else f"{title}. I can walk you through how this connects with {area} in your chart.")
     return Push(title=title, body=body,
                 data={"type": "transit", "planet": event.planet, "event": event.kind, "click_action": "sky"},
-                dhruv_body=note)
+                dhruv=house_line(f"transit_{event.kind}", house_from(event.sign, moon_sign), i, planet=planet, sign=sign))
 
 
 def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
@@ -113,11 +112,9 @@ def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
     body = (f"It touches the part of your life about {area}. {TAP[lang]}" if lang == "en"
             else f"यह आपके जीवन के उस हिस्से को छूता है जो {area} से जुड़ा है। {TAP[lang]}")
     title = HEADS_UP_TITLE[event.kind][i].format(planet=planet, sign=sign)
-    note = (f"{title}। मैं बता सकता हूँ कि आपकी कुंडली में इसका रिश्ता {area} से कैसे जुड़ता है।"
-            if i else f"{title}. I can show you where this touches the part of your chart about {area}.")
     return Push(title=title, body=body,
                 data={"type": "transit_soon", "planet": event.planet, "event": event.kind, "click_action": "sky"},
-                dhruv_body=note)
+                dhruv=house_line(f"headsup_{event.kind}", house_from(event.sign, moon_sign), i, planet=planet, sign=sign))
 
 
 def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,

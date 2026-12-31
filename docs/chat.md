@@ -18,6 +18,8 @@ fact; the model only phrases and explains them.** No human astrologer.
   stored then). The cap, an unavailable model and bad input answer 429, 503 and 422 before any output, as above.
 - Either message endpoint accepts `dhruv: true` for Dhruv's voice in a screen-specific chat. Quick Ask uses the Dhruv
   conversation when it exists.
+- Messages carry `chips` (one-tap answers, or null) on the ones Dhruv started. A reply carries `followup`
+  `{id, label, kind, date}` when the person just mentioned an event Dhruv could ask about (see "Follow-ups").
 - `DELETE /conversations/{id}`. Someone else's conversation answers 404, same as a missing one.
 - Errors: 422 empty or over 1000 characters, 429 daily cap, 503 model unavailable or no key (nothing is stored, so
   the person simply retries).
@@ -27,6 +29,9 @@ fact; the model only phrases and explains them.** No human astrologer.
    never calls the model, and is allowed even when the daily cap is used up.
 2. **Daily cap** of 3 free user messages or 30 with Premium per rolling 24 hours. The `chat_usage` log keeps usage
    when a chat or profile is deleted. Dhruv's welcome and reminders use none of the allowance.
+   The **first reply to a message Dhruv started, within 48 hours, is free** (one per message, free or Premium). It is
+   claimed before the model is asked, so two sends at once share one, and given back when the turn fails or the app hangs up half way. A question about
+   a screen (`topic`) is not such a reply. The model is told what Dhruv asked and which answers were suggested.
 3. **Context** from the engine (`chat/context.py`): derived facts and today's card, and, when the birth time is known,
    the birth chart: each planet's sign, house, dignity, retrograde and a simple strength guide, the yogas and doshas that
    are present, and the partnership facts the love reading uses (about 350 tokens). No personal details: no name, email,
@@ -44,6 +49,20 @@ fact; the model only phrases and explains them.** No human astrologer.
    stays bounded and the thread is not lost. A failed summary changes nothing. The summary is personal data: it is in
    the export and goes with the conversation.
 8. Store both messages with model and token counts, so cost can be tracked.
+
+## Follow-ups (`chat/followups.py`, off until `DHRUV_FOLLOWUPS_ENABLED=true`)
+When the person mentions an event with a day ("my interview is on Friday") in Dhruv's own chat, the model ends its normal
+reply with one marker line, `<<FOLLOWUP_EVENT {...}>>`. There is no second model call. The marker is cut out before
+anything is shown or stored; while streaming, text that could be the start of one is held back. An unfinished or damaged
+marker hides the rest of the text and is otherwise ignored.
+
+Code then checks it: one of ten kinds, a label of at most 60 characters, 1 to 60 days ahead in the person's time zone, a
+day named in the message itself, and none of the excluded topics (health, pregnancy, death, legal trouble, self-harm,
+abuse, anything about a child) in the label, the message, the two before it, or the reply. The topic lists are too wide on
+purpose. What passes is stored as `offered` and returned as `followup`; nothing is sent until the person accepts.
+- `GET /v1/me/dhruv/followups`, `POST /v1/me/dhruv/followups/{id}/accept` (409 at ten still to come), `DELETE
+  /v1/me/dhruv/followups/{id}` (also "No"). Someone else's, or an offer that ran out, answers 404.
+- One row per kind and date, so two different meetings on one day are one follow-up.
 
 ## Settings (all environment variables)
 `GEMINI_API_KEY`, `GEMINI_MODEL`, `CHAT_FREE_DAILY_MESSAGE_LIMIT` (3), `CHAT_DAILY_MESSAGE_LIMIT` (30), `CHAT_MAX_MESSAGE_CHARS` (1000),

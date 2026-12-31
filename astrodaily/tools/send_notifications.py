@@ -1,4 +1,4 @@
-"""Send the push messages that are due now: daily cards, planet alerts, extras, worship reminders and Premium offers.
+"""Send the push messages that are due now: Dhruv's follow-ups, daily cards, planet alerts, extras, worship reminders and Premium offers.
 
     python -m astrodaily.tools.send_notifications [--dry-run]
 
@@ -18,6 +18,7 @@ from ..db import normalize_database_url
 from ..notify.dispatch import run_once
 from ..notify.extras import run_extras_once
 from ..notify.fasts import run_fasts_once
+from ..notify.followups import run_followups_once
 from ..notify.offers import run_offers_once
 from ..notify.sender import LogSender, make_sender
 from ..notify.transit import run_transit_once
@@ -36,6 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     sender = LogSender() if args.dry_run else make_sender(s.fcm_service_account_json)  # dry-run never sends
     engine = create_engine(normalize_database_url(s.database_url))
     with Session(engine) as db:
+        # First: the follow-ups go ahead of other messages in Dhruv's daily limit.
+        followed = run_followups_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         res = run_once(db, sender, load_catalog(db), max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         alerts = run_transit_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         extras = run_extras_once(db, sender, load_catalog(db), max_late_minutes=s.notify_max_late_minutes,
@@ -43,13 +46,14 @@ def main(argv: list[str] | None = None) -> int:
         fasts = run_fasts_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         worship = run_worship_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         offers = run_offers_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
+    print("follow-ups:", followed)
     print(res)
     print("transit alerts:", alerts)
     print("extras:", extras)
     print("fasts:", fasts)
     print("worship:", worship)
     print("offers:", offers)
-    return 1 if any(run.errors for run in (res, alerts, extras, fasts, worship, offers)) else 0
+    return 1 if any(run.errors for run in (followed, res, alerts, extras, fasts, worship, offers)) else 0
 
 
 if __name__ == "__main__":

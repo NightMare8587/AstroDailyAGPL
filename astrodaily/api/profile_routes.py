@@ -252,6 +252,7 @@ class NotificationExport(BaseModel):
     transit_enabled: bool = False
     extras_enabled: bool = False
     worship_enabled: bool = False
+    dhruv_frequency: str = "daily"
     offers_enabled: bool = True
     fasts: list[str] = []
     devices: list[DeviceExport]
@@ -312,6 +313,15 @@ class DecisionAnswerExport(BaseModel):
     created_at: datetime
 
 
+class FollowupExport(BaseModel):
+    kind: str
+    label: str
+    date: date_type
+    end_date: date_type | None = None
+    status: str
+    created_at: datetime
+
+
 class ExportOut(BaseModel):
     account: UserOut
     consented_at: datetime | None
@@ -327,6 +337,8 @@ class ExportOut(BaseModel):
     planet_cards: list[PlanetCardsExport] = []
     match_summaries: list[MatchSummaryExport] = []
     decision_answer: DecisionAnswerExport | None = None
+    dhruv_seen_at: datetime | None = None
+    dhruv_followups: list[FollowupExport] = []
 
 
 @export_router.get("/export", response_model=ExportOut)
@@ -357,7 +369,10 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                      match_summaries=[MatchSummaryExport(lang=m.lang, text=m.text, created_at=m.created_at)
                                       for m in user.match_summaries],
                      decision_answer=DecisionAnswerExport(choice=d.choice, task=d.task, date=d.event_date, texts=d.texts,
-                                                          created_at=d.created_at) if d else None)
+                                                          created_at=d.created_at) if d else None,
+                     dhruv_seen_at=user.dhruv_seen_at,
+                     dhruv_followups=[FollowupExport(kind=f.kind, label=f.label, date=f.event_date, end_date=f.end_date,
+                                                     status=f.status, created_at=f.created_at) for f in user.followups])
 
 
 def _notifications_export(user: User) -> NotificationExport | None:
@@ -373,6 +388,7 @@ def _notifications_export(user: User) -> NotificationExport | None:
         extras_enabled=bool(p and p.extras_enabled),
         worship_enabled=bool(p and p.worship_enabled),
         offers_enabled=p.offers_enabled if p else True,
+        dhruv_frequency=p.dhruv_frequency if p else "daily",
         fasts=normalize_fast_kinds(p.fasts if p else ""),
         devices=[DeviceExport(platform=d.platform, created_at=d.created_at, last_seen_at=d.last_seen_at,
                               active=d.disabled_at is None) for d in user.devices])

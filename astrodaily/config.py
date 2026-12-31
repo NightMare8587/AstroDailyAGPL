@@ -126,6 +126,10 @@ class Settings(BaseSettings):
     chat_timeout_seconds: int = 30
     chat_max_conversations: int = 50          # per account; the oldest are not auto-deleted, new ones are refused
 
+    # Dhruv notices an event the person mentions and, if they say yes, wishes them luck and asks how it went.
+    # Off: nothing is noticed, offered or sent.
+    dhruv_followups_enabled: bool = False
+
     # Written daily horoscope (Gemini, saved per profile, day and language). 0 free limit = no limit (everything free).
     daily_horoscope_free_limit: int = 0       # days of written horoscope one account gets free; later days need Pro
     daily_horoscope_max_output_tokens: int = 900

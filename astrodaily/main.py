@@ -8,6 +8,7 @@ from .api.billing_routes import router as billing_router
 from .api.chat_routes import quick_ask_router, router as chat_router
 from .api.daily_text_routes import router as daily_text_router
 from .api.decision_routes import router as decision_router
+from .api.dhruv_routes import router as dhruv_router
 from .api.fast_routes import router as fast_router
 from .api.chart_kind_routes import router as chart_kind_router
 from .api.love_routes import router as love_router
@@ -49,6 +50,7 @@ app.include_router(user_router)
 app.include_router(export_router)
 app.include_router(decision_router)
 app.include_router(notification_router)
+app.include_router(dhruv_router)
 app.include_router(chat_router, dependencies=paid)
 app.include_router(quick_ask_router, dependencies=paid)
 app.include_router(billing_router)

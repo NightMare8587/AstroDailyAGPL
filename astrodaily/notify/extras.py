@@ -28,7 +28,8 @@ from ..content.catalog import Catalog
 from ..horoscope import service
 from ..models import BirthProfile, NotificationLog, NotificationPrefs, User, primary_profile
 from .dispatch import DHRUV_PREFIX, MAX_ATTEMPTS, RunResult, deliver_reminder, user_location
-from .message import daily_push
+from .dhruv_texts import Line
+from .message import daily_push, score_line
 from .offers import WEEK, WEEK_PREVIEW, has_week_delivery, lock_user, offers_enabled
 from .sender import Push, Sender
 from .transit import events_between
@@ -83,8 +84,7 @@ def birthday(c: Ctx) -> Plan | None:
         _t("Wishing you a good year ahead. Tap to see how your day looks.",
            "आने वाला साल अच्छा रहे। आज आपका दिन कैसा है, देखने के लिए टैप करें।", c),
         {"type": "birthday", "click_action": "today"},
-        dhruv_body=_t("Happy birthday! I hope the year ahead brings you moments worth savouring.",
-                      "जन्मदिन मुबारक! मेरी कामना है कि आने वाला साल आपको कई ख़ुशनुमा पल दे।", c)))
+        dhruv=Line("birthday")))
 
 
 # ------------------------------------------------------------------ a new life period (dasha)
@@ -126,9 +126,8 @@ def life_period(c: Ctx) -> Plan | None:
         body = _t("A {n} stretch starts inside your main period. {n} is about {h}. Tap to see your chart.",
                   "आपके मुख्य दौर के भीतर {n} का छोटा दौर शुरू होता है। {n} का मतलब है {h}। चार्ट देखने के लिए टैप करें।",
                   c, n=name, h=hint)
-    note = _t("I noticed a new {n} period in your chart. We can explore its themes around {h} together.",
-              "मैंने आपकी कुंडली में {n} का नया दौर देखा। चलिए समझते हैं कि यह {h} से कैसे जुड़ा है।", c, n=name, h=hint)
-    return Plan("x:period", time(10, 0), Push(title, body, {"type": "period", "click_action": "chart"}, dhruv_body=note))
+    return Plan("x:period", time(10, 0), Push(title, body, {"type": "period", "click_action": "chart"},
+                                                 dhruv=Line(f"period_{kind}", {"planet": name, "hint": hint})))
 
 
 # ------------------------------------------------------------------ Moon days
@@ -148,14 +147,12 @@ def moon_day(c: Ctx) -> Plan | None:
         title, body = (_t("Full Moon today", "आज पूर्णिमा है", c),
                        _t("A good day to finish things and slow down. Tap to see your day.",
                           "काम पूरे करने और धीमे होने का अच्छा दिन। अपना दिन देखने के लिए टैप करें।", c))
-        note = _t("It’s a full Moon today. I like to use it as a moment to pause and notice what feels complete.",
-                  "आज पूर्णिमा है। मुझे लगता है, थोड़ा ठहरकर देख सकते हैं कि क्या पूरा हो गया है।", c)
+        line = "moon_full"
     elif n == 30:
         title, body = (_t("New Moon today", "आज अमावस्या है", c),
                        _t("A quiet day for fresh intentions. Keep plans simple. Tap to see your day.",
                           "नई नीयत तय करने का शांत दिन। योजनाएँ सरल रखें। अपना दिन देखने के लिए टैप करें।", c))
-        note = _t("It’s a new Moon today. I’d keep it simple and make room for one fresh intention.",
-                  "आज अमावस्या है। मेरी सलाह है कि दिन सरल रखें और एक नई शुरुआत के लिए जगह बनाएँ।", c)
+        line = "moon_new"
     elif n in (11, 26):
         if "ekadashi" in kept or "ekadashi" in c.fast_notified:
             return None
@@ -163,11 +160,11 @@ def moon_day(c: Ctx) -> Plan | None:
         title, body = (_t("Ekadashi today", "आज एकादशी है", c),
                        _t("Many people keep a light meal or a fast today. Tap to see the day.",
                           "बहुत लोग आज हल्का भोजन या व्रत रखते हैं। दिन देखने के लिए टैप करें।", c))
-        note = _t("It’s Ekadashi today. I can tell you a little about the traditions around it.",
-                  "आज एकादशी है। मैं इससे जुड़ी परंपराओं के बारे में थोड़ा बता सकता हूँ।", c)
+        line = "moon_ekadashi"
     else:
         return None
-    return Plan("x:moonday", time(8, 30), Push(title, body, {"type": "moon_day", "click_action": click_action}, dhruv_body=note))
+    return Plan("x:moonday", time(8, 30), Push(title, body, {"type": "moon_day", "click_action": click_action},
+                                                  dhruv=Line(line)))
 
 
 # ------------------------------------------------------------------ the Moon in your own sign
@@ -183,8 +180,7 @@ def moon_in_your_sign(c: Ctx) -> Plan | None:
         _t("Feelings can feel stronger on these days. Go gently and look after yourself. Tap to see your day.",
            "इन दिनों भावनाएँ ज़्यादा गहरी लग सकती हैं। नरमी से चलें और अपना ख़याल रखें। अपना दिन देखने के लिए टैप करें।", c),
         {"type": "moon_sign", "click_action": "today"},
-        dhruv_body=_t("I noticed the Moon has returned to your sign today. It may be a good moment to check in with yourself.",
-                      "मैंने देखा कि चंद्रमा आज आपकी राशि में लौटा है। थोड़ा ठहरकर अपनी भावनाओं पर ध्यान दे सकते हैं।", c)))
+        dhruv=Line("moonsign", {"sign": zodiac.SIGNS[c.moon_sign - 1][c.i]})))
 
 
 # ------------------------------------------------------------------ ask the guide after a big planet change
@@ -207,8 +203,7 @@ def ask_the_guide(c: Ctx) -> Plan | None:
                    c, p=planet),
                 _t("Ask Dhruv in plain words. Tap to ask.", "ध्रुव से आसान शब्दों में पूछिए। पूछने के लिए टैप करें।", c),
                 {"type": "ask_guide", "planet": e.planet, "click_action": "ask"},
-                dhruv_body=_t("I can help you explore what today’s change for {p} may mean in your chart.",
-                              "आज {p} के बदलाव का आपकी कुंडली में क्या मतलब हो सकता है, मैं समझा सकता हूँ।", c, p=planet)))
+                dhruv=Line("askguide", {"planet": planet})))
     return None
 
 
@@ -220,8 +215,7 @@ def week_ahead(c: Ctx) -> Plan | None:
     title = _t("Your week ahead", "आपका आने वाला हफ़्ता", c)
     body = _t("Your week is ready. Tap to see which days suit you.",
               "आपका हफ़्ता तैयार है। कौन से दिन आपके लिए अच्छे हैं, देखने के लिए टैप करें।", c)
-    note = _t("I’ve looked ahead at your chart for the coming week. We can talk through the themes that stand out.",
-              "मैंने आने वाले हफ़्ते की आपकी कुंडली देखी है। चलिए, साथ देखें कि कौन सी बातें उभरती हैं।", c)
+    line = Line("week")
     if c.premium:  # the day-by-day scores are for paying users, so the message names days only for them
         days = [c.day + timedelta(days=n) for n in range(1, 8)]
         scores = [(service.personal_card_core(c.profile, d, c.lat, c.lon, c.tz)["score"], d) for d in days]
@@ -232,10 +226,8 @@ def week_ahead(c: Ctx) -> Plan | None:
             body = _t("{b} looks best for you this week. Take {s} slowly. Tap to see all seven days.",
                       "इस हफ़्ते {b} आपके लिए सबसे अच्छा दिखता है। {s} को धीरे लें। सातों दिन देखने के लिए टैप करें।", c,
                       b=wd[best[1].weekday()], s=wd[slow[1].weekday()])
-            note = _t("Looking at your chart, I’d give {b} a little more room for plans and take {s} gently.",
-                      "आपकी कुंडली देखकर मेरी सलाह है कि {b} को योजनाओं के लिए रखें और {s} को थोड़ा आराम से लें।",
-                      c, b=wd[best[1].weekday()], s=wd[slow[1].weekday()])
-    return Plan(WEEK_PREVIEW, time(18, 0), Push(title, body, {"type": "week", "click_action": "week"}, dhruv_body=note))
+            line = Line("week_days", {"best": wd[best[1].weekday()], "slow": wd[slow[1].weekday()]})
+    return Plan(WEEK_PREVIEW, time(18, 0), Push(title, body, {"type": "week", "click_action": "week"}, dhruv=line))
 
 
 # ------------------------------------------------------------------ bedtime and tomorrow
@@ -243,13 +235,13 @@ def week_ahead(c: Ctx) -> Plan | None:
 def sleep_sounds(c: Ctx) -> Plan | None:
     if c.day.toordinal() % 4 != 0:  # one evening in four the sound nudge takes the place of the "tomorrow" message
         return None
+    tonight = sign_at("Moon", datetime.combine(c.day, time(21, 0), tzinfo=ZoneInfo(c.tz)))
     return Plan("x:sleep", time(21, 30), Push(
         _t("Wind down for the night", "रात के लिए मन को शांत कीजिए", c),
         _t("Try soft rain or ocean sounds to help you rest. Tap to listen.",
            "आराम के लिए हल्की बारिश या समुद्र की आवाज़ें सुनिए। सुनने के लिए टैप करें।", c),
         {"type": "sleep", "click_action": "sounds"},
-        dhruv_body=_t("I hope you have a gentle evening. Soft rain or ocean sounds might help you wind down.",
-                      "मेरी कामना है कि आपकी शाम सुकून भरी हो। हल्की बारिश या समुद्र की आवाज़ें आराम दे सकती हैं।", c)))
+        dhruv=Line("sleep", {"sign": zodiac.SIGNS[tonight - 1][c.i]})))
 
 
 def tomorrow(c: Ctx) -> Plan | None:
@@ -259,12 +251,9 @@ def tomorrow(c: Ctx) -> Plan | None:
     card, _ = localize(service.with_location(core, loc), c.catalog, c.lang, f"profile:{c.profile.id}:{day}")
     with_window = c.premium or not get_settings().daily_horoscope_requires_premium
     base = daily_push(card, c.lang, with_window=with_window)
-    note = _t("I took a look at tomorrow in your chart.", "मैंने आपकी कुंडली में कल की झलक देखी है।", c)
-    if base.body != base.title:
-        note = f"{note} {base.body}"
     return Plan("x:evening", time(20, 0), Push(_t("Tomorrow at a glance", "कल एक नज़र में", c), base.body,
                                                {"type": "tomorrow", "date": day.isoformat(), "click_action": "calendar"},
-                                               dhruv_body=note))
+                                               dhruv=score_line("evening", card["score"], c.lang)))
 
 
 # Most important first: the first one that applies today is the one message the person gets.

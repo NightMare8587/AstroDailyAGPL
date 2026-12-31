@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..models import NotificationPrefs, User, primary_profile
 from .dispatch import DHRUV_START, RunResult, deliver_reminder, user_location
+from .dhruv_texts import Line
 from .sender import Push, Sender
 
 KIND = "worship"
@@ -33,12 +34,11 @@ def worship_push(weekday: int, lang: str) -> Push:
     if lang == "hi":
         title = f"{day} {deity} का दिन है"
         body = "आज के लिए दो मिनट का मंत्र और जप। शुरू करने के लिए टैप करें।"
-        note = f"आज {day} है, परंपरा में {deity} का दिन। आपकी पूजा का समय याद दिलाने आया हूँ।"
     else:
         title = f"{day} is {deity}'s day"
         body = "A two-minute mantra and japa for today. Tap to begin."
-        note = f"It’s {day}, traditionally {deity}’s day. I’m here with the worship reminder you asked for."
-    return Push(title=title, body=body, data={"type": "worship", "click_action": "worship"}, dhruv_body=note)
+    return Push(title=title, body=body, data={"type": "worship", "click_action": "worship"},
+                dhruv=Line("worship", {"day": day, "deity": deity}))
 
 
 def run_worship_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
