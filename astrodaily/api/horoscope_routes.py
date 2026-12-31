@@ -96,6 +96,26 @@ class SubjectOut(BaseModel):
     profile_id: uuid.UUID | None = None
 
 
+class DailyCardOut(BaseModel):
+    """One "For today" card: one instruction and a small line. See calc/daily_rules.py."""
+    kind: Literal["colour", "good_time", "food", "travel", "hair"]
+    title: Named
+    note: Named
+    value: Named                # the short form, for the widget
+    swatch: str | None = None   # the colour card only: a key the app has a colour for
+    start: str | None = None    # the good_time cards only: HH:MM at the city
+    end: str | None = None
+
+
+class DailyDayOut(BaseModel):
+    date: date_type
+    cards: list[DailyCardOut]
+
+
+class DailyDaysOut(BaseModel):
+    days: list[DailyDayOut]
+
+
 class HoroscopeOut(BaseModel):
     date: date_type
     subject: SubjectOut
@@ -119,6 +139,7 @@ class HoroscopeOut(BaseModel):
     engine_version: str
     ruleset_version: str
     scoring_version: str
+    daily_cards: list[DailyCardOut] = []   # in the order they are shown
 
 
 class WidgetOut(BaseModel):
@@ -129,6 +150,7 @@ class WidgetOut(BaseModel):
     headline: str | None          # the first suggestion, in the card's wording
     caution: str | None
     best_window: WindowOut | None
+    best_windows: list[WindowOut] = []   # all of the day's good times: the app picks the one to show by the clock
     avoid_window: WindowOut | None
     timezone: str
     text_language: Lang
@@ -174,7 +196,7 @@ def _response(core: dict[str, Any], loc: service.DayLocation, subject: SubjectOu
     card, in_lang = localize(service.with_location(core, loc), content_catalog.get_catalog(db), lang,
                              f"{seed}:{core['date']}")
     return HoroscopeOut(
-        **card, subject=subject, requested_language=lang, text_language=lang if in_lang else "en",
+        **card, daily_cards=service.daily_cards(core["date"], loc.latitude, loc.longitude, loc.timezone, subject.rashi), subject=subject, requested_language=lang, text_language=lang if in_lang else "en",
         translated=in_lang, disclaimer=Named(**DISCLAIMER_NAMED),
     )
 
@@ -245,6 +267,7 @@ def _personal(p: BirthProfile, user: User, db: Session, date: date_type | None, 
     card = _response(_profile_card(p, day, loc), loc, subject, lang, db, f"profile:{p.id}")
     if not premium and get_settings().daily_horoscope_requires_premium:
         card.windows, card.windows_locked = WindowsOut(best=[], avoid=[]), True
+        card.daily_cards = [c for c in card.daily_cards if c.kind != "good_time"]  # it is one of the times
     return card
 
 
@@ -285,6 +308,32 @@ def my_horoscope_widget(
     return widget_for(user, db, date, lang)[0]
 
 
+DAILY_DAYS_BEFORE, DAILY_DAYS = 1, 8  # from yesterday, so a phone a day behind the city still has its own day
+
+
+@me_router.get("/horoscope/daily-cards", response_model=DailyDaysOut)
+def my_daily_cards(
+    place_id: int | None = Query(None),
+    user: User = Depends(require_consent), db: Session = Depends(get_db),
+) -> DailyDaysOut:
+    """The "For today" cards for the coming days, for the home-screen widget."""
+    return daily_days(user, db, _explicit_location(db, place_id, None, None, None))
+
+
+def daily_days(user: User, db: Session, place: service.DayLocation | None = None) -> DailyDaysOut:
+    profile = _first_profile(user)
+    loc = place or _home_location(user) or _profile_location(profile)
+    sign = profile_moon(profile)[0]
+    times_locked = get_settings().daily_horoscope_requires_premium and not is_premium(user)
+    first = service.today_in(loc.timezone) - timedelta(days=DAILY_DAYS_BEFORE)
+    days = []
+    for n in range(DAILY_DAYS):
+        day = first + timedelta(days=n)
+        cards = service.daily_cards(day, loc.latitude, loc.longitude, loc.timezone, sign, times=not times_locked)
+        days.append(DailyDayOut(date=day, cards=cards))
+    return DailyDaysOut(days=days)
+
+
 def widget_for(user: User, db: Session, date: date_type | None, lang: Lang) -> tuple[WidgetOut, HoroscopeOut]:
     """The widget summary and the full card it was made from."""
     card = _personal(_first_profile(user), user, db, date, None, None, None, None, lang)
@@ -292,7 +341,7 @@ def widget_for(user: User, db: Session, date: date_type | None, lang: Lang) -> t
         date=card.date, score=card.score, level=card.level,
         headline=(card.dos[0].text or card.dos[0].reason) if card.dos else None,
         caution=(card.donts[0].text or card.donts[0].reason) if card.donts else None,
-        best_window=card.windows.best[0] if card.windows.best else None,
+        best_window=card.windows.best[0] if card.windows.best else None, best_windows=card.windows.best,
         # The avoid list is in time order; the widget shows Rahu Kaal, the one people know.
         avoid_window=next((w for w in card.windows.avoid if w.label in ("Rahu Kaal", "राहु काल")),
                           card.windows.avoid[0] if card.windows.avoid else None),

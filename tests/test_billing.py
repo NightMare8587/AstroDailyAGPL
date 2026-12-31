@@ -364,8 +364,9 @@ def test_widget_and_daily_push_leave_out_the_times_for_free_accounts(api, fake_s
             "dos": [{"text": "A steady day.", "reason": ""}],
             "windows": {"best": [{"start": datetime(2026, 11, 28, 4, 45, tzinfo=timezone.utc),
                                   "end": datetime(2026, 11, 28, 5, 30, tzinfo=timezone.utc)}]}}
-    assert "Best time" in daily_push(card, "en").body
-    assert daily_push(card, "en", with_window=False).body == "A steady day."
+    at = datetime(2026, 11, 28, 1, 0, tzinfo=timezone.utc)
+    assert "Best time" in daily_push(card, "en", now=at).body
+    assert daily_push(card, "en", now=at, with_window=False).body == "A steady day."
 
 
 def test_free_chat_stops_at_the_free_limit_and_premium_goes_on(api, fake_store, paywall, monkeypatch):

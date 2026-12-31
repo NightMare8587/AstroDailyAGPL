@@ -17,15 +17,17 @@ def _clock(value: datetime, tz: str) -> str:
     return value.astimezone(ZoneInfo(tz)).strftime("%H:%M")
 
 
-def daily_push(card: dict[str, Any], lang: str, with_window: bool = True) -> Push:
-    """card: a localized card dict (``dos`` lines carry ``text`` and ``reason``)."""
+def daily_push(card: dict[str, Any], lang: str, *, now: datetime, with_window: bool = True) -> Push:
+    """card: a localized card dict (``dos`` lines carry ``text`` and ``reason``). ``now`` (with its zone) is when the
+    message is built: the good time named is the next one that has not ended then, as in the app."""
     tz = card["location"]["timezone"]
     first = card["dos"][0] if card["dos"] else None
     headline = (first.get("text") or first.get("reason")) if first else None
     parts = [headline] if headline else []
-    best = card["windows"]["best"] if with_window else []  # the times are for paying users
+    windows = card["windows"]["best"] if with_window else []  # the times are for paying users
+    best = min((w for w in windows if w["end"] > now), key=lambda w: w["start"], default=None)
     if best:
-        parts.append(f"{BEST[lang]} {_clock(best[0]['start'], tz)}-{_clock(best[0]['end'], tz)}")
+        parts.append(f"{BEST[lang]} {_clock(best['start'], tz)}-{_clock(best['end'], tz)}")
     body = " ".join(parts) or TITLE[lang]
     if len(body) > MAX_BODY:
         body = body[: MAX_BODY - 1].rstrip() + "…"

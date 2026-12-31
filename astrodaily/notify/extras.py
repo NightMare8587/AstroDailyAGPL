@@ -61,6 +61,7 @@ class Ctx:
     catalog: Catalog
     premium: bool
     fast_notified: set[str] = field(default_factory=set)
+    now: datetime = field(default_factory=lambda: datetime.now(timezone.utc))  # when the run is building messages
 
     @property
     def i(self) -> int:
@@ -250,7 +251,7 @@ def tomorrow(c: Ctx) -> Plan | None:
     core = service.personal_card_core(c.profile, day, c.lat, c.lon, c.tz)
     card, _ = localize(service.with_location(core, loc), c.catalog, c.lang, f"profile:{c.profile.id}:{day}")
     with_window = c.premium or not get_settings().daily_horoscope_requires_premium
-    base = daily_push(card, c.lang, with_window=with_window)
+    base = daily_push(card, c.lang, now=c.now, with_window=with_window)
     return Plan("x:evening", time(20, 0), Push(_t("Tomorrow at a glance", "कल एक नज़र में", c), base.body,
                                                {"type": "tomorrow", "date": day.isoformat(), "click_action": "calendar"},
                                                dhruv=score_line("evening", card["score"], c.lang)))
@@ -311,7 +312,7 @@ def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime
         try:
             fast_notified = {k for uid, d, k in fast_sent if uid == user.id and d == day - timedelta(days=1)}
             ctx = Ctx(user, profile, loc.latitude, loc.longitude, loc.timezone, day, user.language,
-                      _profile_moon(profile), catalog, is_premium(user), fast_notified=fast_notified)
+                      _profile_moon(profile), catalog, is_premium(user), fast_notified=fast_notified, now=now)
             plan = plan_for(ctx)
         except Exception as exc:  # one bad user must not stop the run
             out.errors.append(type(exc).__name__)

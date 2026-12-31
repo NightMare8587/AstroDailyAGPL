@@ -5,20 +5,22 @@ Why no database cache: the engine takes about 4 ms per card, so a table would ad
 migration and a way for anonymous callers to fill it by varying coordinates, for no real speed
 gain. Revisit when generated text (slow, costly) exists.
 """
+import logging
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from ..calc import moonsign
+from ..calc import daily_rules, moonsign
 from ..calc.kundli import compute_chart, resolve_birth_moment
 from ..calc.panchang import daily_panchang
 from .card import build_card
-from .report import build_day_report
+from .report import build_day_report, day_best_windows
 from .signals import NatalContext, natal_from_chart
 
 CACHE_SIZE = 4096
+log = logging.getLogger("astrodaily.horoscope")
 
 
 @dataclass(frozen=True)
@@ -37,10 +39,35 @@ def today_in(tz_name: str) -> date:
     return datetime.now(ZoneInfo(tz_name)).date()
 
 
+# One day's panchang for one city, shared by the twelve signs, the people there and the "For today" cards. Read only.
+_panchang = lru_cache(maxsize=256)(daily_panchang)
+
+
+@lru_cache(maxsize=CACHE_SIZE)
+def day_facts(day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
+    """What the "For today" cards need for one day and city: worked out once and shared by every sign and person. It
+    raises when it cannot, and lru_cache keeps no failure, so the next request tries again."""
+    panchang = _panchang(day, lat, lon, tz)
+    good = [(w.start, w.end) for w in day_best_windows(panchang)]
+    return daily_rules.day_facts(panchang, lat, lon, good)
+
+
+def daily_cards(day: date, lat: float, lon: float, tz: str, sign: int | None, *,
+                times: bool = True) -> list[dict[str, Any]]:
+    """The day's cards; ``times`` False leaves the good time out. They are an extra: a failure here must not take away
+    what they come with."""
+    try:
+        facts = day_facts(day, lat, lon, tz)
+        return daily_rules.cards(facts if times else {**facts, "good": []}, sign)
+    except Exception:
+        log.exception("daily cards failed")
+        return []
+
+
 @lru_cache(maxsize=CACHE_SIZE)
 def rashi_card_core(rashi: int, day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
     """Level A card for a Moon sign (1..12). No birth details needed."""
-    panchang = daily_panchang(day, lat, lon, tz)
+    panchang = _panchang(day, lat, lon, tz)
     report = build_day_report(day, lat, lon, tz, NatalContext(moon_sign=rashi))
     return build_card(report, panchang)
 
@@ -57,7 +84,7 @@ def profile_card_core(
     noon_utc = datetime.combine(day, time(12, 0), tzinfo=ZoneInfo(tz)).astimezone(timezone.utc)
     chart = compute_chart(birth, birth_lat, birth_lon, "mean", noon_utc)
     natal = natal_from_chart(chart, as_of=noon_utc)
-    panchang = daily_panchang(day, lat, lon, tz)
+    panchang = _panchang(day, lat, lon, tz)
     report = build_day_report(day, lat, lon, tz, natal)
     return build_card(report, panchang)
 

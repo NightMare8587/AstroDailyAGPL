@@ -46,6 +46,12 @@ def _report_level(natal: NatalContext | None) -> Literal["A", "B"]:
     return "A"
 
 
+def day_best_windows(panchang: dict) -> list[Window]:
+    """A day's good times at a place, the same for everyone there: what the horoscope card shows and what the "For today"
+    cards use. None on a day without a sunrise."""
+    return best_windows(panchang) if panchang["sunrise"] is not None else []
+
+
 def build_day_report(
     day: date,
     lat: float,
@@ -65,7 +71,7 @@ def build_day_report(
     chosen = select(signals, recently_shown=recently_shown)
     win = Windows(best=[], avoid=[])
     if panchang["sunrise"] is not None:
-        win = Windows(best=best_windows(panchang), avoid=avoid_windows(panchang))
+        win = Windows(best=day_best_windows(panchang), avoid=avoid_windows(panchang))
 
     return DayReport(
         date=day,

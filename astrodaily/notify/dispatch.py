@@ -294,7 +294,7 @@ def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None
             # With a full chart, the morning message is "see how <planet> affects you today" (it opens that planet's
             # card, which needs the chart); without one, or if the card has no areas, the plain daily message.
             return (planet_push(card, user.language) if profile.exact else None) or daily_push(
-                card, user.language, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
+                card, user.language, now=local_now, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
 
         deliver_reminder(db, sender, out, user, profile, devices, KIND, local_now, build,
                          legacy_due=due_local_date(user, prefs, profile, now, max_late) is not None,

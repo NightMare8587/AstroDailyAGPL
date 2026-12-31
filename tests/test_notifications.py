@@ -1,5 +1,6 @@
 import json
 from datetime import date, datetime, time, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import func, select
@@ -63,6 +64,9 @@ def fcm(resp=None, exc=None):
 
 # ---------------------------------------------------------------- message
 
+BEFORE = datetime(2025, 11, 5, 1, 0, tzinfo=timezone.utc)  # early that day, before any good time
+
+
 def card(dos=None, best=None, tz="Asia/Kolkata"):
     return {"date": date(2025, 11, 5), "score": 4, "location": {"timezone": tz},
             "dos": dos if dos is not None else [{"text": "A steady day.", "reason": "engine"}],
@@ -72,23 +76,34 @@ def card(dos=None, best=None, tz="Asia/Kolkata"):
 
 
 def test_message_uses_library_text_and_local_clock():
-    p = daily_push(card(), "en")
+    p = daily_push(card(), "en", now=BEFORE)
     assert p.title == "Your day ahead"
     assert p.body == "A steady day. Best time 10:15-11:00"  # 04:45Z is 10:15 in India
     assert p.data == {"type": "daily", "date": "2025-11-05", "score": "4"}
 
 
 def test_message_falls_back_to_engine_reason_and_hindi_labels():
-    p = daily_push(card(dos=[{"text": None, "reason": "engine words"}]), "hi")
+    p = daily_push(card(dos=[{"text": None, "reason": "engine words"}]), "hi", now=BEFORE)
     assert p.body.startswith("engine words शुभ समय ") and p.title == "आपका आज का दिन"
 
 
+def test_message_names_the_next_good_time_that_has_not_ended():
+    at = lambda h, m=0: datetime(2025, 11, 5, h, m, tzinfo=timezone.utc)
+    two = card(best=[{"start": at(10), "end": at(11)}, {"start": at(4, 45), "end": at(5, 30)}])  # best ranked first
+    body = lambda now: daily_push(two, "en", now=now).body
+    assert body(BEFORE) == body(at(5, 29)) == "A steady day. Best time 10:15-11:00"  # the earlier one, running or ahead
+    assert body(at(5, 30)) == "A steady day. Best time 15:30-16:30"                  # it ended this minute
+    assert body(at(11)) == "A steady day."                                           # none left: no time
+    ist = datetime(2025, 11, 5, 11, 0, tzinfo=ZoneInfo("Asia/Kolkata"))             # the same moment as 05:30 UTC
+    assert body(ist) == "A steady day. Best time 15:30-16:30"
+
+
 def test_message_without_dos_or_window_still_has_a_body():
-    assert daily_push(card(dos=[], best=[]), "en").body == "Your day ahead"
+    assert daily_push(card(dos=[], best=[]), "en", now=BEFORE).body == "Your day ahead"
 
 
 def test_message_is_capped_and_carries_no_birth_details():
-    long = daily_push(card(dos=[{"text": "word " * 100, "reason": ""}]), "en")
+    long = daily_push(card(dos=[{"text": "word " * 100, "reason": ""}]), "en", now=BEFORE)
     assert len(long.body) <= MAX_BODY and long.body.endswith("…")
     assert set(long.data) == {"type", "date", "score"}
 

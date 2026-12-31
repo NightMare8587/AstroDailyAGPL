@@ -214,8 +214,9 @@ def test_widget_payload_is_small_and_consistent(api):
     assert w.status_code == 200
     body, full = w.json(), api.get("/v1/me/horoscope", headers=h, params={"date": DAY}).json()
     assert set(body) == {"date", "score", "level", "headline", "caution", "best_window", "avoid_window",
-                         "timezone", "text_language"}
+                         "timezone", "text_language", "best_windows"}
     assert body["score"] == full["score"] and body["headline"] == full["dos"][0]["reason"]
+    assert body["best_windows"] == full["windows"]["best"]
     assert body["best_window"] == full["windows"]["best"][0] and body["avoid_window"]["label"] == "Rahu Kaal"
     rahu = next(w for w in full["windows"]["avoid"] if w["label"] == "Rahu Kaal")
     assert body["avoid_window"] == rahu
