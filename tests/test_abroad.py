@@ -246,6 +246,42 @@ def test_for_india_the_list_fills_with_indian_places_first(api, engine):
     assert find(api, "lond", country="IN", limit=15)[0] == find(api, "lond", limit=15)[0] + [10, 22]
 
 
+def test_for_india_a_big_city_abroad_typed_in_full_takes_the_last_line(api, engine):
+    def add(i, name, country, people, *others):
+        db.add(Place(id=i, name=name, country_code=country, latitude=1, longitude=1, population=people, timezone="Asia/Kolkata"))
+        db.flush()
+        db.add_all(PlaceName(place_id=i, name_norm=normalize(n)) for n in (name, *others))
+    with api.session_factory() as db:
+        for i in range(12):
+            add(700 + i, "Dubai" if i < 6 else f"Dubaiya {i}", "IN", 100 - i, "दुबई" if i < 6 else f"दुबईया {i}")
+            add(720 + i, f"Hyderabad {i}", "IN", 0)
+            add(740 + i, f"Parisar {i}", "IN", 0)
+            add(760 + i, f"Tokya {i}", "IN", 0)
+        add(800, "Dubai", "AE", 3790000, "दुबई", "dubayy")
+        add(801, "Dubai", "US", 600000)  # big too, but only the biggest gets a line
+        add(810, "Hyderabad", "IN", 6809970)
+        add(811, "Hyderabad", "PK", 1732693)
+        add(820, "Paris", "FR", 499999)  # not big enough
+        add(830, "Tokyo", "JP", 8336599)
+        add(831, "Tokyi", "IN", 5000)
+        db.commit()
+    for text in ("dubai", "Dubai ", "दुबई"):
+        for limit in (4, 10):
+            assert find(api, text, country="IN", limit=limit) == ([*range(700, 699 + limit), 800], False)
+            assert find(api, text, limit=limit) == ([*range(700, 700 + limit)], False)  # without a country as before
+    assert find(api, "dubai", country="IN", limit=20)[0] == [*range(700, 712), 800, 801]  # free lines: there once
+    assert find(api, "dubayy", country="IN") == ([800], False)
+    for text in ("duba", "du", "hyderabad", "paris"):
+        for limit in (4, 10):
+            assert find(api, text, country="IN", limit=limit) == find(api, text, limit=limit)
+    assert find(api, "dubai", country="AE", limit=4)[0][0] == 800
+    # No Indian place starts with it, so the similar Indian ones come first: the city still has the last line.
+    search.load_names(lambda: engine)
+    assert find(api, "tokyo", country="IN", limit=1) == ([830], True)
+    assert find(api, "tokyo", country="IN", limit=2) == ([831, 830], True)
+    assert find(api, "tokyu", country="IN", limit=1) == ([831], True)  # misspelled: no line kept
+
+
 def test_for_india_a_place_abroad_never_pushes_out_an_indian_suggestion(api, engine):
     with api.session_factory() as db:
         for i, name, country in ((500, "Bengaluru", "IN"), (501, "Bengalore", "US"), (502, "Bangalur", "GB"), (503, "Bangalurtown", "US")):

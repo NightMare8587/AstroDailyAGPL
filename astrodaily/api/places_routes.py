@@ -8,7 +8,7 @@ from ..db import get_db
 from ..models import Place
 from ..places.countries import COUNTRIES, HOME
 from ..places.normalize import normalize
-from ..places.search import MIN_QUERY_LENGTH, search_places, similar_places
+from ..places.search import MIN_QUERY_LENGTH, search_places, similar_places, with_big_city_abroad
 from ..places.stand_in import country_stand_ins, state_stand_ins
 from ..ratelimit import limit
 from .schemas import PlaceOut
@@ -61,6 +61,8 @@ def search(
         found = (near + found)[:limit_]
         # Only the outcome, to count them. A warning, because the server does not print anything below that.
         _log.warning("Place search without a match: %s", "similar" if similar else "abroad" if found else "none")
+    if country == HOME:
+        found = with_big_city_abroad(db, q, found, limit_)
     return PlaceSearchOut(results=[PlaceOut.from_place(p) for p in found], similar=similar)
 
 

@@ -42,6 +42,22 @@ def search_places(db: Session, query: str, limit: int = 10, country: str | None 
 _ABROAD_LINES = 3  # of ten
 
 
+BIG_CITY = 500_000  # people
+
+
+def with_big_city_abroad(db: Session, query: str, found: list[Place], limit: int) -> list[Place]:
+    """For India, whose own places fill the list: when the text is the whole name of a big city abroad ("dubai"), and no
+    Indian place of that name is as big, the city takes the last line."""
+    q = normalize(query)
+    if len(q) < MIN_QUERY_LENGTH:
+        return found
+    biggest = db.scalar(select(Place).join(PlaceName, PlaceName.place_id == Place.id).where(PlaceName.name_norm == q)
+                        .order_by(Place.population.desc(), Place.country_code != HOME, Place.id).limit(1))
+    if biggest is None or biggest.country_code == HOME or biggest.population < BIG_CITY or biggest.id in {p.id for p in found}:
+        return found
+    return found[:limit - 1] + [biggest]
+
+
 def _starting_with(db: Session, q: str, limit: int, where: ColumnElement[bool]) -> list[Place]:
     if limit < 1:
         return []

@@ -18,7 +18,9 @@ search to India and would show places from everywhere to everyone.
 
 `GET /v1/places/search` without `country` finds only India's places. With it (the person's country) it finds the whole
 world's, that country's first; about three of ten lines are kept for other countries. For `country=IN` nothing is kept:
-Indian places and Indian "Did you mean" suggestions fill the list first, and places abroad take the lines left over. `/v1/places/countries` and
+Indian places and Indian "Did you mean" suggestions fill the list first, and places abroad take the lines left over.
+One exception: when the text is the whole name of a place abroad with 500,000 people or more ("dubai"), bigger than every Indian
+place of that name, the biggest such place takes the last line. `/v1/places/countries` and
 `/v1/places/states` serve people who do not know their birth place, each with a stand-in place (`places/stand_in.py`).
 The stand-ins are read at startup and then once a day, like the names below, so restart after an import.
 
