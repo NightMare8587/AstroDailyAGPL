@@ -337,7 +337,7 @@ def _panchang_signals(day: DayContext) -> list[Signal]:
 
 
 def _coming_up_signals(day: DayContext, natal: NatalContext | None) -> list[Signal]:
-    sunrise = day.panchang["sunrise"]
+    sunrise = day.panchang["sunrise"] or day.panchang["moment"]
     earliest = None
     for key in rules.COMING_UP_GRAHAS:
         ing = next_ingress(key, after=sunrise, within_days=rules.COMING_UP_WINDOW_DAYS)

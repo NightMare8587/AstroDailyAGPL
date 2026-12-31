@@ -19,7 +19,7 @@ KARAKAS = ("Sun", "Moon", "Mars", "Mercury", "Jupiter", "Venus", "Saturn")
 
 
 class NeedsBirthTime(Exception):
-    """The reading uses the Lagna and the Navamsa, which need the birth time."""
+    """The reading uses the Lagna and the Navamsa, which need the birth time and the exact birth place."""
 
 
 def saved(db: Session, profile: BirthProfile, lang: str) -> LoveReading | None:
@@ -85,7 +85,7 @@ def facts(chart: dict) -> str:
 
 
 def chart_for(profile: BirthProfile) -> dict:
-    if profile.birth_time is None:
+    if not profile.exact:
         raise NeedsBirthTime
     birth = resolve_birth_moment(profile.birth_date, profile.birth_time, profile.timezone, profile.utc_offset_minutes)
     return compute_chart(birth, profile.latitude, profile.longitude, "mean")

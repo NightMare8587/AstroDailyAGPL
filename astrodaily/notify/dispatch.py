@@ -291,9 +291,9 @@ def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None
             core = service.personal_card_core(profile, day, loc.latitude, loc.longitude, loc.timezone)
             card, _ = localize(service.with_location(core, loc), catalog, user.language,
                                f"profile:{profile.id}:{day}")
-            # With a birth time, the morning message is "see how <planet> affects you today" (it opens that planet's
-            # card, which needs the birth time); without one, or if the card has no areas, the plain daily message.
-            return (planet_push(card, user.language) if profile.birth_time is not None else None) or daily_push(
+            # With a full chart, the morning message is "see how <planet> affects you today" (it opens that planet's
+            # card, which needs the chart); without one, or if the card has no areas, the plain daily message.
+            return (planet_push(card, user.language) if profile.exact else None) or daily_push(
                 card, user.language, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
 
         deliver_reminder(db, sender, out, user, profile, devices, KIND, local_now, build,

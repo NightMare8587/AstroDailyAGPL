@@ -19,7 +19,7 @@ from ..calc import moonsign
 from ..horoscope import daily_text, love_reading, match_summary, planet_cards
 from ..models import BirthProfile, Place, User
 from ..ratelimit import limit
-from .birth import Location, check_date, place_label as _place_label, resolve_location
+from .birth import Location, approximate_label, check_date, place_label as _place_label, resolve_location
 from .kundli_routes import KundliOut, build_kundli
 from .schemas import UserOut
 
@@ -48,6 +48,8 @@ class ProfileIn(BaseModel):
     lon: float | None = Field(None, ge=-180.0, le=180.0)
     tz: str | None = None
     utc_offset_minutes: int | None = Field(None, ge=-840, le=840)
+    # place_id only stands in for the country or state the person chose (GET /v1/places/countries and /states).
+    birth_place_approximate: bool = False
 
 
 class ProfileUpdate(BaseModel):
@@ -61,6 +63,8 @@ class ProfileUpdate(BaseModel):
     lon: float | None = Field(None, ge=-180.0, le=180.0)
     tz: str | None = None
     utc_offset_minutes: int | None = Field(None, ge=-840, le=840)  # send null to clear
+    # About the place_id sent with it. Left out, a new place is exact and the saved one stays as it is.
+    birth_place_approximate: bool = False
 
 
 class ProfileOut(BaseModel):
@@ -70,10 +74,11 @@ class ProfileOut(BaseModel):
     birth_time: time_type | None  # null when the birth time is not known
     time_known: bool
     moon_sign: int | None         # 1..12: worked out from the birth time, or chosen when the time is unknown
-    nakshatra: int | None         # 1..27, only with a birth time
+    nakshatra: int | None         # 1..27, only with a birth time and an exact place
     pada: int | None
     place_id: int | None
-    place_name: str | None
+    place_name: str | None        # the state or country when birth_place_approximate
+    birth_place_approximate: bool = False  # then there is no chart, birth star or running period
     latitude: float
     longitude: float
     timezone: str
@@ -86,7 +91,8 @@ class ProfileOut(BaseModel):
         sign, nak, pada = profile_moon(p)
         return cls(id=p.id, label=p.label, birth_date=p.birth_date, birth_time=p.birth_time,
                    time_known=p.birth_time is not None, moon_sign=sign, nakshatra=nak, pada=pada, place_id=p.place_id,
-                   place_name=p.place_name, latitude=p.latitude, longitude=p.longitude, timezone=p.timezone,
+                   place_name=p.place_name, birth_place_approximate=p.birth_place_approximate, latitude=p.latitude,
+                   longitude=p.longitude, timezone=p.timezone,
                    utc_offset_minutes=p.utc_offset_minutes, created_at=p.created_at, updated_at=p.updated_at)
 
 
@@ -98,7 +104,7 @@ def profile_moon(p: BirthProfile) -> tuple[int | None, int | None, int | None]:
         m = moonsign.moon_at_birth(p.birth_date, p.birth_time, p.timezone, p.utc_offset_minutes)
     except (ValueError, OverflowError):
         return None, None, None
-    return m.sign, m.nakshatra, m.pada
+    return (m.sign, m.nakshatra, m.pada) if p.exact else (m.sign, None, None)
 
 
 def settle_moon_sign(p: BirthProfile, chosen: int | None) -> None:
@@ -125,9 +131,12 @@ def settle_moon_sign(p: BirthProfile, chosen: int | None) -> None:
             "candidates": cands})
 
 
-def _apply_location(profile: BirthProfile, loc: Location) -> None:
+def apply_location(db: Session, profile: BirthProfile, loc: Location, approximate: bool) -> None:
+    if approximate and loc.place is None:
+        raise HTTPException(status_code=422, detail="birth_place_approximate needs a place_id")
     profile.place_id = loc.place.id if loc.place else None
-    profile.place_name = _place_label(loc.place)
+    profile.place_name = approximate_label(db, loc.place) if approximate else _place_label(loc.place)
+    profile.birth_place_approximate = approximate
     profile.latitude, profile.longitude, profile.timezone = loc.latitude, loc.longitude, loc.timezone
 
 
@@ -148,7 +157,7 @@ def create_profile(body: ProfileIn, user: User = Depends(require_consent), db: S
     loc = resolve_location(db, body.place_id, body.lat, body.lon, body.tz)
     profile = BirthProfile(user_id=user.id, label=body.label, birth_date=body.birth_date,
                            birth_time=body.birth_time, utc_offset_minutes=body.utc_offset_minutes)
-    _apply_location(profile, loc)
+    apply_location(db, profile, loc, body.birth_place_approximate)
     settle_moon_sign(profile, body.moon_sign)
     db.add(profile)
     db.commit()
@@ -177,12 +186,14 @@ def update_profile(profile_id: uuid.UUID, body: ProfileUpdate, user: User = Depe
         profile.birth_date = body.birth_date
     if "birth_time" in sent:
         profile.birth_time = body.birth_time  # null = the time is not known
-    if sent & {"place_id", "lat", "lon", "tz"}:
-        _apply_location(profile, resolve_location(db, body.place_id, body.lat, body.lon, body.tz))
+    if sent & {"place_id", "lat", "lon", "tz"} or body.birth_place_approximate:
+        same = "birth_place_approximate" not in sent and body.place_id is not None and body.place_id == profile.place_id
+        apply_location(db, profile, resolve_location(db, body.place_id, body.lat, body.lon, body.tz),
+                       profile.birth_place_approximate if same else body.birth_place_approximate)
     if "utc_offset_minutes" in sent:
         profile.utc_offset_minutes = body.utc_offset_minutes
     settle_moon_sign(profile, body.moon_sign)  # the date, time or place may have changed the answer
-    if sent & {"birth_date", "birth_time", "place_id", "lat", "lon", "tz", "utc_offset_minutes"}:
+    if sent & {"birth_date", "birth_time", "place_id", "lat", "lon", "tz", "utc_offset_minutes"}:  # a place change always sends one
         daily_text.forget(db, profile)  # the written horoscopes were made from the old details
         love_reading.forget(db, profile)
         planet_cards.forget(db, profile)
@@ -210,6 +221,9 @@ def profile_kundli(
     if p.birth_time is None:
         raise HTTPException(status_code=409, detail="The birth time is not known, so a full chart (lagna, houses, "
                                                     "dasha) cannot be calculated. Add the birth time first.")
+    if p.birth_place_approximate:
+        raise HTTPException(status_code=409, detail="The birth place is only approximate, so a full chart (lagna, houses, "
+                                                    "dasha) cannot be calculated. Add the birth city first.")
     if as_of is not None:
         check_date("as_of", as_of)
     place = db.get(Place, p.place_id) if p.place_id else None

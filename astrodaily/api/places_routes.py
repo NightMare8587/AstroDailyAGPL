@@ -6,8 +6,10 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from ..models import Place
+from ..places.countries import COUNTRIES, HOME
 from ..places.normalize import normalize
 from ..places.search import MIN_QUERY_LENGTH, search_places, similar_places
+from ..places.stand_in import country_stand_ins, state_stand_ins
 from ..ratelimit import limit
 from .schemas import PlaceOut
 
@@ -44,16 +46,57 @@ class PlaceSearchOut(BaseModel):
 def search(
     q: str = Query(..., max_length=100, description=f"Start of a place name, English or Hindi (min {MIN_QUERY_LENGTH} letters)"),
     limit_: int = Query(10, alias="limit", ge=1, le=20),
+    country: str | None = Query(None, pattern="^[A-Za-z]{2}$", description=(
+        "The person's country (ISO code): searches the whole world, that country first. Without it, only India.")),
     db: Session = Depends(get_db),
 ) -> PlaceSearchOut:
-    found = search_places(db, q, limit_)
+    country = country.upper() if country else None
+    found = search_places(db, q, limit_, country)
     similar = False
-    if not found and len(normalize(q)) >= MIN_QUERY_LENGTH:
-        found = similar_places(db, q, limit_)
-        similar = bool(found)
+    # Places abroad must not hide the suggestions from India that somebody in India gets when nothing there matches.
+    only_abroad = country == HOME and bool(found) and found[0].country_code != HOME
+    if (not found or only_abroad) and len(normalize(q)) >= MIN_QUERY_LENGTH:
+        near = [p for p in similar_places(db, q, limit_, country) if not only_abroad or p.country_code == HOME]
+        similar = bool(near)
+        found = (near + found)[:limit_]
         # Only the outcome, to count them. A warning, because the server does not print anything below that.
-        _log.warning("Place search without a match: %s", "similar" if similar else "none")
+        _log.warning("Place search without a match: %s", "similar" if similar else "abroad" if found else "none")
     return PlaceSearchOut(results=[PlaceOut.from_place(p) for p in found], similar=similar)
+
+
+class CountryOut(BaseModel):
+    code: str
+    name: str
+    name_hi: str
+    place_id: int  # the place that stands in for it when the person knows no more: send it with birth_place_approximate
+
+
+class CountriesOut(BaseModel):
+    results: list[CountryOut]
+
+
+class StateOut(BaseModel):
+    name: str
+    place_id: int
+
+
+class StatesOut(BaseModel):
+    results: list[StateOut]
+
+
+@router.get("/countries", response_model=CountriesOut)
+def countries(db: Session = Depends(get_db)) -> CountriesOut:
+    """For someone who does not know where they were born: the countries we have places in, by English name."""
+    ids = country_stand_ins(db)
+    return CountriesOut(results=[CountryOut(code=c, name=en, name_hi=hi, place_id=ids[c])
+                                 for c, (en, hi) in sorted(COUNTRIES.items(), key=lambda x: normalize(x[1][0])) if c in ids])
+
+
+@router.get("/states", response_model=StatesOut)
+def country_states(country: str = Query(pattern="^[A-Za-z]{2}$"), db: Session = Depends(get_db)) -> StatesOut:
+    """The states (provinces, emirates) of a country. Empty when it has none (Singapore)."""
+    found = state_stand_ins(db, country.upper())
+    return StatesOut(results=[StateOut(name=n, place_id=i) for n, i in sorted(found.items(), key=lambda x: normalize(x[0]))])
 
 
 @router.get("/{place_id}", response_model=PlaceOut)

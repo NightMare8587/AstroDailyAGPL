@@ -94,7 +94,7 @@ def love(lang: Lang = "en", user: User = Depends(require_consent), db: Session =
     try:
         row = love_reading.get_or_build(db, user, profile, lang, client)
     except love_reading.NeedsBirthTime:
-        raise HTTPException(status_code=409, detail="The love reading needs your birth time.")
+        raise HTTPException(status_code=409, detail="The love reading needs your birth time and city.")
     except LlmError:
         raise HTTPException(status_code=503, detail="The reading is unavailable right now. Please try again shortly.")
     return LoveReadingOut(lang=row.lang, text=row.text, status=row.status, facts=_facts(profile),

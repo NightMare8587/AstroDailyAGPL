@@ -13,7 +13,7 @@ from ..calc import dasha, ephem, matching, muhurta, names, zodiac
 from ..calc.transits import house_from
 from ..content import match_text, plain
 from ..models import BirthProfile
-from . import love_reading
+from . import love_reading, service
 
 Choice = Literal["marriage", "job", "money", "date"]
 Pair = tuple[str, str]  # (English, Hindi)
@@ -135,6 +135,7 @@ class _Person:
     nakshatra: int | None      # 1..27, only with a birth time
     longitude: float | None    # of the Moon, only with a birth time
     chart: dict | None
+    lacks: Pair = ("birth time", "जन्म समय")  # why there is no chart
 
     @property
     def moon(self) -> Pair:
@@ -143,10 +144,11 @@ class _Person:
 
 
 def _person(profile: BirthProfile) -> _Person:
-    if profile.birth_time is None:
-        if profile.moon_sign is None:
+    if not profile.exact:
+        sign = service.moon_sign_of(profile)
+        if sign is None:
             raise MoonUnknown
-        return _Person(profile.moon_sign, None, None, None)
+        return _Person(sign, None, None, None, *([] if profile.birth_time is None else [("birth city", "जन्म का शहर")]))
     chart = love_reading.chart_for(profile)
     moon = next(p for p in chart["planets"] if p["key"] == "Moon")
     return _Person(moon["sign"], moon["nakshatra"], moon["longitude"], chart)
@@ -237,9 +239,11 @@ def _match_line(me: _Person, other: _Person) -> Pair:
         return _join(head, good, talk)
     mind = matching.graha_maitri_points(zodiac.SIGN_LORDS[me.sign - 1], zodiac.SIGN_LORDS[other.sign - 1])
     bond = matching.bhakoot_points(me.sign, other.sign)
-    return _fill(("Without both birth times I compare your Moon signs only. Friendship of minds: {mind} of 5. Shared life: {bond} of 7.",
-                  "दोनों का जन्म समय न होने से मैं केवल चंद्र राशियाँ मिलाता हूँ। मन की मित्रता: 5 में से {mind}। साझा जीवन: 7 में से {bond}।"),
-                 mind=f"{mind:g}", bond=f"{bond:g}")
+    timeless = _Person.lacks in (p.lacks for p in (me, other) if p.chart is None)
+    lacks = ("birth times", "जन्म समय") if timeless else ("birth cities", "जन्म का शहर")
+    return _fill(("Without both {lacks} I compare your Moon signs only. Friendship of minds: {mind} of 5. Shared life: {bond} of 7.",
+                  "दोनों का {lacks} न होने से मैं केवल चंद्र राशियाँ मिलाता हूँ। मन की मित्रता: 5 में से {mind}। साझा जीवन: 7 में से {bond}।"),
+                 mind=f"{mind:g}", bond=f"{bond:g}", lacks=lacks)
 
 
 _PART: dict[str, Pair] = {
@@ -323,8 +327,9 @@ def compose(choice: Choice, name: str, profile: BirthProfile, moment: datetime, 
                         now_line or _jupiter_line(me.sign, moment),
                         _next_line(me, moment) or _join(_saturn_line(me.sign, moment), _TIMING)]
         else:
-            messages = [_join(_moon_line(name, me), ("Without your birth time I read from your Moon sign.",
-                                                      "जन्म समय न होने से मैं आपकी चंद्र राशि से देखता हूँ।")),
+            messages = [_join(_moon_line(name, me), _fill((
+                            "Without your {lacks} I read from your Moon sign.",
+                            "{lacks} न होने से मैं आपकी चंद्र राशि से देखता हूँ।"), lacks=me.lacks)),
                         _jupiter_line(me.sign, moment),
                         _join(_saturn_line(me.sign, moment), _TIMING)]
     return {"question": _out(question), "messages": [_out(m) for m in messages], "when_line": _out(when)}

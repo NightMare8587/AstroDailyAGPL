@@ -40,6 +40,7 @@ from .calc import ephem
 from .config import get_settings
 from .db import get_engine
 from .places import search as place_search
+from .places import stand_in
 
 settings = get_settings()
 ephem.configure(settings.ephemeris_path)
@@ -52,6 +53,7 @@ paid = [Depends(gate)]
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if get_settings().database_url:
         place_search.load_names_in_background(get_engine)  # startup does not wait for it, nor fail with it
+        stand_in.load_in_background(get_engine)
     yield
 
 

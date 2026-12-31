@@ -14,7 +14,7 @@ from ..auth.deps import get_current_user, get_optional_user
 from ..billing.service import is_premium
 from ..config import get_settings
 from ..calc import festivals, zodiac
-from ..calc.panchang import compute_panchang
+from ..calc.panchang import daily_panchang
 from ..content import catalog as content_catalog
 from ..content.apply import localize
 from ..db import get_db, get_optional_db
@@ -23,7 +23,8 @@ from ..horoscope.card import DISCLAIMER
 from ..horoscope.report import ENGINE_VERSION
 from ..horoscope import rules
 from ..horoscope.rules import RULESET_VERSION
-from ..models import BirthProfile, HoroscopeFeedback, User, primary_profile
+from ..models import BirthProfile, HoroscopeFeedback, Place, User, primary_profile
+from ..places.countries import in_india
 from ..ratelimit import limit
 from .birth import check_date, place_label, resolve_location
 from .profile_routes import _own_profile, profile_moon, require_consent
@@ -79,8 +80,8 @@ class ElementOut(Named):
 
 
 class PanchangBriefOut(BaseModel):
-    sunrise: datetime
-    sunset: datetime
+    sunrise: datetime | None  # None near the poles on a day without a sunrise or sunset; there are no windows then
+    sunset: datetime | None
     vara: Named
     tithi: ElementOut
     nakshatra: ElementOut
@@ -153,6 +154,15 @@ def _profile_location(p: BirthProfile) -> service.DayLocation:
     return service.DayLocation(p.latitude, p.longitude, p.timezone, p.place_name, "profile")
 
 
+def _birth_location_abroad(db: Session | None, user: User | None) -> service.DayLocation | None:
+    """The person's own birth place when it is outside India: closer to their day than New Delhi."""
+    p = primary_profile(user) if user is not None else None
+    if p is None:
+        return None
+    place = db.get(Place, p.place_id) if db is not None and p.place_id is not None else None
+    return None if in_india(place.country_code if place else None, p.timezone) else _profile_location(p)
+
+
 def _day(requested: date_type | None, loc: service.DayLocation) -> date_type:
     day = requested or service.today_in(loc.timezone)
     check_date("date", day)
@@ -201,8 +211,9 @@ def rashi_horoscope(
     user: User | None = Depends(get_optional_user),
 ) -> HoroscopeOut:
     """Level A card from the Moon sign alone. Location: the one given, else a signed-in user's home city,
-    else New Delhi."""
-    loc = _explicit_location(db, place_id, lat, lon, tz) or _home_location(user) or service.DEFAULT_LOCATION
+    else their birth place when it is outside India, else New Delhi."""
+    loc = (_explicit_location(db, place_id, lat, lon, tz) or _home_location(user) or _birth_location_abroad(db, user)
+           or service.DEFAULT_LOCATION)
     day = _day(date, loc)
     core = _compute(service.rashi_card_core, rashi, day, loc.latitude, loc.longitude, loc.timezone)
     return _response(core, loc, _rashi_subject(rashi), lang, db, f"rashi:{rashi}")
@@ -332,7 +343,7 @@ def my_calendar(
         day = first + timedelta(days=n)
         if not premium and day > free_until:
             # Locked: no personal score, but the tithi, special day and festivals are the same for everyone.
-            pan = _compute(compute_panchang, day, loc.latitude, loc.longitude, loc.timezone)
+            pan = _compute(daily_panchang, day, loc.latitude, loc.longitude, loc.timezone)
             t = pan["tithi"]
             score, locked = 0, True
             num, tithi_en, tithi_hi, paksha = t.number, t.en, t.hi, t.extra["paksha"]

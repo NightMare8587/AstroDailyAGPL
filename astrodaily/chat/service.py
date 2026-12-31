@@ -17,10 +17,10 @@ from ..horoscope.service import today_in
 from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, DhruvFollowup, User
 from . import dhruv, followups
 from .dhruv import KIND as DHRUV
-from .context import build_context, day_location, has_usable_match
+from .context import build_context, day_location, has_usable_match, help_countries
 from .llm import LlmClient, LlmError, LlmResult, Turn
 from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
-from .safety import CRISIS_REPLY, FALLBACK_REPLY, breaks_tone_rules, is_crisis
+from .safety import FALLBACK_REPLY, breaks_tone_rules, crisis_reply, is_crisis
 
 log = logging.getLogger("astrodaily.chat")
 USAGE_WINDOW = timedelta(hours=24)
@@ -159,7 +159,8 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     last = messages[-1] if messages and screen is None else None
     asked = (last.text, last.chips) if last is not None and last.notification_log_id is not None else None
     system = system_prompt(lang, build_context(user, profile, include_matches=include_matches), conv.summary, screen if screen is not None else _topic(conv),
-                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None, asked=asked)
+                           dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None, asked=asked,
+                           countries=help_countries(db, user))
     action = None
     if wants_compatibility(text) and not has_usable_match(user, profile):
         action = {"type": "open_match"}
@@ -257,7 +258,7 @@ def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: st
         prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime,
                         free=free.claim is not None)
         if prep.crisis:
-            out = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, prep, free)
+            out = _store(db, conv, shown, lang, crisis_reply(lang, help_countries(db, user)), "safety", None, prep, free)
         else:
             first, notes = _without_marker(prep, client.generate(prep.system + prep.note, prep.turns))
             reply, source, result = _checked(client, prep, first, lang)
@@ -278,7 +279,7 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
         prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime,
                         free=free.claim is not None)
         if prep.crisis:
-            out = _store(db, conv, shown, lang, CRISIS_REPLY[lang], "safety", None, prep, free)
+            out = _store(db, conv, shown, lang, crisis_reply(lang, help_countries(db, user)), "safety", None, prep, free)
             yield "replace", out.message.text
         else:
             result = None

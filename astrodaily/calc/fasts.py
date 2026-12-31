@@ -27,7 +27,7 @@ publishes and are checked against it for 2026-2028 (see tests/test_fasts.py):
 - Sankashti Chaturthi (Krishna Chaturthi, 1-based 19 / 0-based 18):
   Observed on the day Krishna Chaturthi prevails at moonrise (Chandrodaya-vyapini), taking
   the first day if two consecutive moonrises match, or falling back to sunset/sunrise if skipped
-  at moonrise. Shows local moonrise time.
+  at moonrise. Shows local moonrise time, which can be after midnight far from the equator.
 - Purnima (Shukla 15, 0-based 14):
   The fast (Purnima Vrat) is on the day Purnima is running in the afternoon (Aparahna,
   probed at 70% of daytime). This can be the day before the calendar's full-moon day.
@@ -38,7 +38,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from . import ephem
-from .panchang import _find_change, _tithi_index
+from .panchang import NOMINAL_SUNRISE, _find_change, _tithi_index
 
 FAST_KINDS: tuple[str, ...] = ("ekadashi", "pradosh", "sankashti", "purnima")
 _APARAHNA_PART = 0.7  # fraction of daytime
@@ -88,6 +88,7 @@ class _DaySky:
     t_rise: int
     t_set: int
     t_moonrise: int | None
+    real: bool = True  # False near the poles, on a day without a sunrise or sunset: it runs from 6 to 6 instead
 
 
 def normalize_fast_kinds(kinds: list[str] | set[str] | tuple[str, ...] | str | None) -> list[str]:
@@ -99,22 +100,29 @@ def normalize_fast_kinds(kinds: list[str] | set[str] | tuple[str, ...] | str | N
     return [k for k in FAST_KINDS if k in wanted]
 
 
-def _moonrise_on(day: date, lat: float, lon: float, tz: ZoneInfo) -> float | None:
-    mid = datetime(day.year, day.month, day.day, tzinfo=tz)
+def _moonrise_between(jd_rise: float, jd_next_rise: float, lat: float, lon: float) -> float | None:
+    """The moonrise of a day that runs from sunrise to sunrise. Far north in spring and summer (Britain, Canada) the
+    Moon can rise after midnight; that still belongs to the evening before, as Drik Panchang lists it."""
     try:
-        jd_mr = ephem.next_moonrise(ephem.datetime_to_jd(mid), lat, lon)
+        jd_mr = ephem.next_moonrise(jd_rise, lat, lon)
     except ValueError:
         return None
-    dt = ephem.jd_to_datetime(jd_mr, tz)
-    return jd_mr if dt.date() == day else None
+    return jd_mr if jd_mr < jd_next_rise else None
 
 
 def _day_sky(day: date, lat: float, lon: float, tz: ZoneInfo) -> _DaySky:
     mid = datetime(day.year, day.month, day.day, tzinfo=tz)
-    jd_rise = ephem.next_sunrise(ephem.datetime_to_jd(mid), lat, lon)
-    jd_set = ephem.next_sunset(jd_rise, lat, lon)
-    jd_next_rise = ephem.next_sunrise(jd_set, lat, lon)
-    jd_mr = _moonrise_on(day, lat, lon, tz)
+    try:
+        jd_rise = ephem.next_sunrise(ephem.datetime_to_jd(mid), lat, lon)
+        jd_set = ephem.next_sunset(jd_rise, lat, lon)
+        jd_next_rise = ephem.next_sunrise(jd_set, lat, lon)
+        real = ephem.jd_to_datetime(jd_rise, tz).date() == day
+    except ephem.NoRiseOrSet:
+        real = False
+    if not real:
+        jd_rise = ephem.datetime_to_jd(datetime.combine(day, NOMINAL_SUNRISE, tzinfo=tz))
+        jd_set, jd_next_rise = jd_rise + 0.5, jd_rise + 1.0
+    jd_mr = _moonrise_between(jd_rise, jd_next_rise, lat, lon)
     return _DaySky(
         jd_rise=jd_rise,
         jd_set=jd_set,
@@ -123,6 +131,7 @@ def _day_sky(day: date, lat: float, lon: float, tz: ZoneInfo) -> _DaySky:
         t_rise=_tithi_index(jd_rise),
         t_set=_tithi_index(jd_set),
         t_moonrise=_tithi_index(jd_mr) if jd_mr is not None else None,
+        real=real,
     )
 
 
@@ -150,7 +159,9 @@ def _find_start(target: int, jd_ref: float, max_days: float = 2.0) -> float:
     return hi
 
 
-def _ekadashi_parana(sky_day: _DaySky, sky_next: _DaySky, target: int, tz: ZoneInfo) -> FastWindow:
+def _ekadashi_parana(sky_day: _DaySky, sky_next: _DaySky, target: int, tz: ZoneInfo) -> FastWindow | None:
+    if not sky_next.real:
+        return None  # it is counted from the next sunrise
     # Locate the Ekadashi tithi interval active on day `d`.
     jd_in = sky_day.jd_rise
     if sky_day.t_rise != target:
@@ -271,7 +282,7 @@ def upcoming_fasts(
                 window = (max(start, sky.jd_set), min(end, _kaal_end(sky))) if shared else (sky.jd_set, _kaal_end(sky))
                 paksha = "shukla" if target == 12 else "krishna"
                 kaal = FastWindow(*(ephem.jd_to_datetime(jd, tz) for jd in window))
-                out.append(_make_fast("pradosh", d, paksha, pradosh_kaal=kaal))
+                out.append(_make_fast("pradosh", d, paksha, pradosh_kaal=kaal if sky.real else None))
 
     if "sankashti" in selected:
         sk_primary = {d for d in days[1:-1] if skies[d].t_moonrise == 18}

@@ -38,8 +38,11 @@ def _fresh_rate_limits():
 
 @pytest.fixture(autouse=True)
 def _no_place_names(monkeypatch):
-    """Suggestions for misspelled places start empty and are not read in the background: a test that wants them calls load_names."""
-    from astrodaily.places import search
+    """Suggestions for misspelled places and the stand-ins start empty and are not read in the background: a test that wants them calls load_names."""
+    from astrodaily.places import search, stand_in
+    monkeypatch.setattr(stand_in, "_ids", {})
+    monkeypatch.setattr(stand_in, "_next_load", 0.0)
+    monkeypatch.setattr(stand_in, "load_in_background", lambda get_bind: None)
     monkeypatch.setattr(search, "_names", {})
     monkeypatch.setattr(search, "_next_load", 0.0)
     monkeypatch.setattr(search, "_loading", False)

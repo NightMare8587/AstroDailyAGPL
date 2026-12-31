@@ -11,11 +11,11 @@ from ..db import get_db
 from ..config import get_settings
 from ..models import BirthProfile, Place, User, utcnow
 from ..ratelimit import limit
-from .birth import check_date, place_label, resolve_location
+from .birth import check_date, resolve_location
 from ..horoscope import daily_text, love_reading, match_summary, planet_cards
 from ..billing import razorpay
 from ..billing.verify import InvalidPurchase, StoreUnavailable, utc_now
-from .profile_routes import settle_moon_sign
+from .profile_routes import apply_location, settle_moon_sign
 from .schemas import UserOut
 from sqlalchemy import func, select
 
@@ -34,6 +34,8 @@ class UserUpdate(BaseModel):
     last_name: str | None = Field(default=None, max_length=40)
     date_of_birth: date | None = None
     gender: Literal["female", "male", "other"] | None = None
+    # The answer to "Which astrology do you know?" (asked outside India). Only counted; leaving it out or null keeps it.
+    astrology_known: Literal["vedic", "western", "not_sure"] | None = None
 
     @field_validator("first_name", "last_name")
     @classmethod
@@ -75,6 +77,8 @@ def _apply_user_update(body: UserUpdate, user: User, db: Session) -> None:
         user.date_of_birth = body.date_of_birth
     if "gender" in body.model_fields_set:
         user.gender = body.gender
+    if body.astrology_known is not None:
+        user.astrology_known = body.astrology_known
     if "home_place_id" in body.model_fields_set:
         if body.home_place_id is None:
             user.home_place = None
@@ -102,6 +106,7 @@ class SetupIn(UserUpdate):
     last_name: str = Field(max_length=40)
     date_of_birth: date
     birth_place_id: int
+    birth_place_approximate: bool = False  # see ProfileIn
     birth_time: time_type | None = None
     # Only needed when the time is unknown and the Moon changed sign on the birth date (see POST /v1/moon-sign).
     moon_sign: int | None = Field(default=None, ge=1, le=12)
@@ -128,12 +133,11 @@ def setup(body: SetupIn, user: User = Depends(get_current_user), db: Session = D
     loc = resolve_location(db, place.id, None, None, None)
     if mine.place_id != place.id:
         mine.utc_offset_minutes = None  # an explicit UTC offset belongs to the old place; keep it only when the place is the same
-    before = (mine.birth_date, mine.birth_time, mine.place_id)
+    before = (mine.birth_date, mine.birth_time, mine.place_id, mine.place_name)
     mine.birth_date, mine.birth_time = body.date_of_birth, body.birth_time
-    mine.place_id, mine.place_name = place.id, place_label(place)
-    mine.latitude, mine.longitude, mine.timezone = loc.latitude, loc.longitude, loc.timezone
+    apply_location(db, mine, loc, body.birth_place_approximate)
     settle_moon_sign(mine, body.moon_sign)
-    if before != (mine.birth_date, mine.birth_time, mine.place_id):
+    if before != (mine.birth_date, mine.birth_time, mine.place_id, mine.place_name):
         daily_text.forget(db, mine)  # written from the old details
         love_reading.forget(db, mine)
         planet_cards.forget(db, mine)

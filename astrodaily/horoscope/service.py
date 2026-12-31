@@ -11,8 +11,9 @@ from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from ..calc import moonsign
 from ..calc.kundli import compute_chart, resolve_birth_moment
-from ..calc.panchang import compute_panchang
+from ..calc.panchang import daily_panchang
 from .card import build_card
 from .report import build_day_report
 from .signals import NatalContext, natal_from_chart
@@ -39,7 +40,7 @@ def today_in(tz_name: str) -> date:
 @lru_cache(maxsize=CACHE_SIZE)
 def rashi_card_core(rashi: int, day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
     """Level A card for a Moon sign (1..12). No birth details needed."""
-    panchang = compute_panchang(day, lat, lon, tz)
+    panchang = daily_panchang(day, lat, lon, tz)
     report = build_day_report(day, lat, lon, tz, NatalContext(moon_sign=rashi))
     return build_card(report, panchang)
 
@@ -56,16 +57,23 @@ def profile_card_core(
     noon_utc = datetime.combine(day, time(12, 0), tzinfo=ZoneInfo(tz)).astimezone(timezone.utc)
     chart = compute_chart(birth, birth_lat, birth_lon, "mean", noon_utc)
     natal = natal_from_chart(chart, as_of=noon_utc)
-    panchang = compute_panchang(day, lat, lon, tz)
+    panchang = daily_panchang(day, lat, lon, tz)
     report = build_day_report(day, lat, lon, tz, natal)
     return build_card(report, panchang)
 
 
-def personal_card_core(profile, day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
-    """The card for a saved birth profile. With a birth time it is the full Level B card. Without one there is no
-    lagna or dasha, so it is the Moon-sign (Level A) card for the sign stored on the profile."""
+def moon_sign_of(profile) -> int:
+    """For a profile without a full chart: the sign stored on it, or the Moon's at the birth time when that is known."""
     if profile.birth_time is None:
-        return rashi_card_core(profile.moon_sign, day, lat, lon, tz)
+        return profile.moon_sign
+    return moonsign.moon_at_birth(profile.birth_date, profile.birth_time, profile.timezone, profile.utc_offset_minutes).sign
+
+
+def personal_card_core(profile, day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
+    """The card for a saved birth profile. With an exact birth time and place it is the full Level B card. Without
+    either there is no lagna or dasha, so it is the Moon-sign (Level A) card."""
+    if not profile.exact:
+        return rashi_card_core(moon_sign_of(profile), day, lat, lon, tz)
     return profile_card_core(profile.birth_date, profile.birth_time, profile.latitude, profile.longitude,
                              profile.timezone, profile.utc_offset_minutes, day, lat, lon, tz)
 

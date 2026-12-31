@@ -69,5 +69,5 @@ def profile_chart(profile_id: uuid.UUID, kind: Kind, user: User = Depends(requir
     try:
         chart = love_reading.chart_for(p)
     except love_reading.NeedsBirthTime:
-        raise HTTPException(status_code=409, detail="The birth time is not known, so these charts cannot be calculated.")
+        raise HTTPException(status_code=409, detail="The birth time or city is not known, so these charts cannot be calculated.")
     return build_chart(chart, kind)

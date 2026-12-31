@@ -52,11 +52,7 @@ def fast_push(fast: FastDay, lang: str) -> Push:
                     else f"{fast.name_en}. Parana next day after sunrise ({start_s})."
                 )
         else:
-            body = (
-                f"{fast.name_hi}। पारण समय देखने के लिए टैप करें।"
-                if hi
-                else f"{fast.name_en}. Tap to see parana timing."
-            )
+            body = f"{fast.name_hi}।" if hi else f"{fast.name_en}."  # no sunrise the next day, so no time for it
     elif fast.kind == "pradosh":
         title = "कल प्रदोष व्रत है" if hi else "Pradosh tomorrow"
         if fast.pradosh_kaal is not None and fast.pradosh_kaal.end is not None:
@@ -67,7 +63,7 @@ def fast_push(fast: FastDay, lang: str) -> Push:
                 else f"{fast.name_en}. Pradosh Kaal {w}."
             )
         else:
-            body = f"{fast.name_hi}। समय देखने के लिए टैप करें।" if hi else f"{fast.name_en}. Tap to see Pradosh Kaal."
+            body = f"{fast.name_hi}।" if hi else f"{fast.name_en}."
     elif fast.kind == "sankashti":
         title = "कल संकष्टी चतुर्थी है" if hi else "Sankashti Chaturthi tomorrow"
         if fast.moonrise is not None:

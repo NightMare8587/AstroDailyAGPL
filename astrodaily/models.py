@@ -43,6 +43,8 @@ class User(Base):
     paywall_gated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # The last time the app said Dhruv's message or tab was opened. Null: this app never reports it (an older one).
     dhruv_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # "Which astrology do you know?", asked outside India: vedic | western | not_sure. Only counted; it changes no calculation.
+    astrology_known: Mapped[str | None] = mapped_column(String(8), nullable=True)
 
     # The user's home city, picked once from place search. Cleared automatically if the place is removed.
     home_place_id: Mapped[int | None] = mapped_column(
@@ -156,8 +158,17 @@ class BirthProfile(Base):
     longitude: Mapped[float] = mapped_column(Float)
     timezone: Mapped[str] = mapped_column(String(64))  # IANA name
     utc_offset_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)  # overrides timezone
+    # The person knows only the country or state: the place is a stand-in for it (places/stand_in.py), and place_name is
+    # that state or country, not the stand-in's name.
+    birth_place_approximate: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    @property
+    def exact(self) -> bool:
+        """The birth time and the birth place are both known. Everything that needs the ascendant asks this: without either
+        there are no houses, and no birth star or running period (a stand-in's time zone can be hours off)."""
+        return self.birth_time is not None and not self.birth_place_approximate
 
     user: Mapped[User] = relationship(back_populates="profiles")
     feedback: Mapped[list["HoroscopeFeedback"]] = relationship(

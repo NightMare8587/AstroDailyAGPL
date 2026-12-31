@@ -19,7 +19,7 @@ from ..billing.service import is_premium
 from ..calc import zodiac
 from ..calc.fasts import normalize_fast_kinds
 from ..calc.kundli import compute_chart, resolve_birth_moment
-from ..calc.panchang import compute_panchang
+from ..calc.panchang import daily_panchang
 from ..calc.transits import sign_at
 from ..config import get_settings
 from ..content import plain
@@ -104,7 +104,7 @@ def _period_starts(birth_date: date, birth_time: time, lat: float, lon: float, t
 
 def life_period(c: Ctx) -> Plan | None:
     p = c.profile
-    if p.birth_time is None:
+    if not p.exact:
         return None
     try:
         starts = _period_starts(p.birth_date, p.birth_time, p.latitude, p.longitude, p.timezone, p.utc_offset_minutes)
@@ -134,7 +134,7 @@ def life_period(c: Ctx) -> Plan | None:
 
 @lru_cache(maxsize=2048)
 def _tithi_number(day: date, lat: float, lon: float, tz: str) -> int:
-    return compute_panchang(day, lat, lon, tz)["tithi"].number
+    return daily_panchang(day, lat, lon, tz)["tithi"].number
 
 
 def moon_day(c: Ctx) -> Plan | None:

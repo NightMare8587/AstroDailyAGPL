@@ -5,7 +5,7 @@ from datetime import date
 from typing import Literal
 
 from astrodaily.calc import ephem
-from astrodaily.calc.panchang import compute_panchang
+from astrodaily.calc.panchang import daily_panchang
 from astrodaily.calc.transits import transit_positions
 from . import rules
 from .scoring import area_scores, day_score
@@ -55,16 +55,17 @@ def build_day_report(
     recently_shown: AbstractSet[str] = frozenset(),
 ) -> DayReport:
     """Compute a deterministic daily horoscope report for ``day`` and place, optionally personalised."""
-    panchang = compute_panchang(day, lat, lon, tz_name)
-    jd_sunrise = ephem.datetime_to_jd(panchang["sunrise"])
-    transits = transit_positions(jd_sunrise)
+    panchang = daily_panchang(day, lat, lon, tz_name)
+    transits = transit_positions(ephem.datetime_to_jd(panchang["sunrise"] or panchang["moment"]))
 
     day_ctx = DayContext(date=day, panchang=panchang, transits=transits)
     signals = evaluate_signals(day_ctx, natal)
     areas = area_scores(signals)
     score = day_score(areas, signals)
     chosen = select(signals, recently_shown=recently_shown)
-    win = Windows(best=best_windows(panchang), avoid=avoid_windows(panchang))
+    win = Windows(best=[], avoid=[])
+    if panchang["sunrise"] is not None:
+        win = Windows(best=best_windows(panchang), avoid=avoid_windows(panchang))
 
     return DayReport(
         date=day,

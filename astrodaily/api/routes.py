@@ -13,7 +13,7 @@ from ..models import User
 from .birth import MAX_DATE, MIN_DATE
 from .schemas import PlaceOut
 from ..calc import ephem
-from ..calc.panchang import Element, Span, compute_panchang
+from ..calc.panchang import Element, Span, daily_panchang
 from ..config import get_settings
 from ..db import get_optional_db
 from ..models import Place
@@ -44,18 +44,19 @@ class ElementOut(Named):
 class PanchangOut(BaseModel):
     date: date_type
     timezone: str
-    sunrise: datetime
-    sunset: datetime
-    next_sunrise: datetime
+    # Near the poles, on a day without a sunrise or sunset, these and the spans below are null and choghadiya is empty.
+    sunrise: datetime | None
+    sunset: datetime | None
+    next_sunrise: datetime | None
     vara: Named
     tithi: ElementOut
     nakshatra: ElementOut
     yoga: ElementOut
     karana: ElementOut
-    rahu_kaal: SpanOut
-    gulika_kaal: SpanOut
-    yamaganda: SpanOut
-    abhijit: SpanOut
+    rahu_kaal: SpanOut | None
+    gulika_kaal: SpanOut | None
+    yamaganda: SpanOut | None
+    abhijit: SpanOut | None
     choghadiya: list[SpanOut]
     place: PlaceOut | None = None
     location_source: str  # place_id, coordinates or home
@@ -63,8 +64,8 @@ class PanchangOut(BaseModel):
     ayanamsa_note: str = "Lahiri (Chitrapaksha) sidereal; Swiss Ephemeris Moshier unless ephemeris files configured"
 
 
-def _span(s: Span) -> SpanOut:
-    return SpanOut(en=s.en, hi=s.hi, start=s.start, end=s.end, nature=s.nature)
+def _span(s: Span | None) -> SpanOut | None:
+    return s and SpanOut(en=s.en, hi=s.hi, start=s.start, end=s.end, nature=s.nature)
 
 
 def _element(e: Element) -> ElementOut:
@@ -124,7 +125,7 @@ def panchang(
     except (ZoneInfoNotFoundError, ValueError):
         raise HTTPException(status_code=422, detail=f"Unknown timezone: {tz}")
     try:
-        p = compute_panchang(date, lat, lon, tz)
+        p = daily_panchang(date, lat, lon, tz)
     except (ValueError, swe.Error) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     return PanchangOut(

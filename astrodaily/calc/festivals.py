@@ -10,11 +10,11 @@ Draft: the festival list, the kala for each and the tie rules are conventions th
 Regional practice differs (purnimanta names, Smarta and Vaishnava dates for Janmashtami and Ekadashi).
 """
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import ephem, zodiac
-from .panchang import _karana_index, _moon_sun_diff, _tithi_index
+from .panchang import NOMINAL_SUNRISE, _karana_index, _moon_sun_diff, _tithi_index
 
 SYNODIC = 29.530588  # mean days from new moon to new moon
 MOON_MEAN_RATE = 360.0 / SYNODIC  # degrees of Moon-Sun separation per day
@@ -121,7 +121,7 @@ def _kala_moment(kala: str, sunrise: datetime, sunset: datetime, next_sunrise: d
         "madhyahna": sunrise + day * 0.5,
         "aparahna": sunrise + day * 0.7,
         "pradosh": sunset + timedelta(minutes=36),
-        "nishita": sunset + (next_sunrise - sunset) / 2,
+        "nishita": sunset + (next_sunrise.astimezone(timezone.utc) - sunset.astimezone(timezone.utc)) / 2,
     }[kala]
 
 
@@ -145,9 +145,13 @@ def festival_days(first: date, last: date, lat: float, lon: float, tz_name: str)
     moments: dict[date, tuple[datetime, datetime, datetime]] = {}
     for day in days:
         midnight = datetime(day.year, day.month, day.day, tzinfo=tz)
-        jd_rise = ephem.next_sunrise(ephem.datetime_to_jd(midnight), lat, lon)
-        jd_set = ephem.next_sunset(jd_rise, lat, lon)
-        jd_next = ephem.next_sunrise(jd_set, lat, lon)
+        try:
+            jd_rise = ephem.next_sunrise(ephem.datetime_to_jd(midnight), lat, lon)
+            jd_set = ephem.next_sunset(jd_rise, lat, lon)
+            jd_next = ephem.next_sunrise(jd_set, lat, lon)
+        except ephem.NoRiseOrSet:  # near the poles: as if the day were from 6 to 6, like the daily card
+            jd_rise = ephem.datetime_to_jd(datetime.combine(day, NOMINAL_SUNRISE, tzinfo=tz))
+            jd_set, jd_next = jd_rise + 0.5, jd_rise + 1.0
         moments[day] = (ephem.jd_to_datetime(jd_rise, tz), ephem.jd_to_datetime(jd_set, tz),
                         ephem.jd_to_datetime(jd_next, tz))
 

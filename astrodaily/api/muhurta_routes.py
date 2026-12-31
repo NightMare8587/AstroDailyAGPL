@@ -72,8 +72,8 @@ class DayMuhurtaOut(BaseModel):
 class DayDetailOut(BaseModel):
     date: date_type
     timezone: str
-    sunrise: datetime
-    sunset: datetime
+    sunrise: datetime | None  # null near the poles on a day without one
+    sunset: datetime | None
     tithi: ReasonOut
     paksha: Literal["shukla", "krishna"]
     nakshatra: ReasonOut

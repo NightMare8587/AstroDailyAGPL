@@ -1,11 +1,12 @@
 """Daily panchang and muhurat for a date and place (all times local to the given tz)."""
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import ephem, names
 
 NAK_SPAN = 360.0 / 27  # 13 deg 20 min
+NOMINAL_SUNRISE = time(6, 0)  # near the poles, on a day the Sun does not rise or set
 
 # Weekday -> which 1/8th of the daytime is Rahu Kaal, Gulika, Yamaganda (Sunday first).
 RAHU_SEGMENT = [8, 2, 7, 5, 6, 4, 3]
@@ -92,8 +93,15 @@ def karana_name(index: int) -> tuple[str, str]:
 
 
 def split_segments(start: datetime, end: datetime, parts: int) -> list[tuple[datetime, datetime]]:
+    zone = start.tzinfo
+    if zone is not None:
+        # In UTC: between two local times, Python counts by the wall clock, an hour off on a night when the clocks change.
+        start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)
     length = (end - start) / parts
-    return [(start + length * i, start + length * (i + 1)) for i in range(parts)]
+    cuts = [start + length * i for i in range(parts + 1)]
+    if zone is not None:
+        cuts = [c.astimezone(zone) for c in cuts]
+    return list(zip(cuts, cuts[1:]))
 
 
 def choghadiya_slots(vara: int, sunrise: datetime, sunset: datetime, next_sunrise: datetime) -> list[Span]:
@@ -111,6 +119,46 @@ def choghadiya_slots(vara: int, sunrise: datetime, sunset: datetime, next_sunris
     return out
 
 
+def _elements(jd: float, tz: ZoneInfo) -> dict[str, Element]:
+    """Tithi, nakshatra, yoga and karana at a moment, each with its end."""
+    t_idx = _tithi_index(jd)
+    t_en, t_hi, paksha = tithi_name(t_idx)
+    tithi = Element(t_idx + 1, t_en, t_hi, ephem.jd_to_datetime(_find_change(_tithi_index, jd), tz),
+                    {"paksha": paksha})
+
+    n_idx = _nakshatra_index(jd)
+    moon_lon = ephem.sidereal_longitude(jd, ephem.MOON)
+    pada = int((moon_lon % NAK_SPAN) / (NAK_SPAN / 4)) + 1
+    nakshatra = Element(n_idx + 1, *names.NAKSHATRA[n_idx],
+                        ephem.jd_to_datetime(_find_change(_nakshatra_index, jd), tz), {"pada": pada})
+
+    y_idx = _yoga_index(jd)
+    yoga = Element(y_idx + 1, *names.YOGA[y_idx],
+                   ephem.jd_to_datetime(_find_change(_yoga_index, jd), tz), {})
+
+    k_idx = _karana_index(jd)
+    karana = Element(k_idx + 1, *karana_name(k_idx),
+                     ephem.jd_to_datetime(_find_change(_karana_index, jd), tz), {})
+    return {"tithi": tithi, "nakshatra": nakshatra, "yoga": yoga, "karana": karana}
+
+
+def daily_panchang(day: date, lat: float, lon: float, tz_name: str) -> dict:
+    """compute_panchang, but far north or south, on a day without a sunrise or sunset, only what needs none: vara, and the
+    elements at 6 in the morning (``moment``). The rest, sunrise and sunset included, is None or empty."""
+    try:
+        p = compute_panchang(day, lat, lon, tz_name)
+        if p["sunrise"].date() == day:
+            return p
+    except ephem.NoRiseOrSet:
+        pass
+    tz = ZoneInfo(tz_name)
+    moment = datetime.combine(day, NOMINAL_SUNRISE, tzinfo=tz)
+    jd = ephem.datetime_to_jd(moment)
+    return {"date": day, "timezone": tz_name, "sunrise": None, "sunset": None, "next_sunrise": None,
+            "moment": moment, "vara": names.VARA[(day.weekday() + 1) % 7], **_elements(jd, tz), "rahu_kaal": None,
+            "gulika_kaal": None, "yamaganda": None, "abhijit": None, "choghadiya": [], "ayanamsa": ephem.ayanamsa(jd)}
+
+
 def compute_panchang(day: date, lat: float, lon: float, tz_name: str) -> dict:
     tz = ZoneInfo(tz_name)
     midnight = datetime(day.year, day.month, day.day, tzinfo=tz)
@@ -124,25 +172,6 @@ def compute_panchang(day: date, lat: float, lon: float, tz_name: str) -> dict:
     next_sunrise = ephem.jd_to_datetime(jd_next_rise, tz)
 
     vara = (day.weekday() + 1) % 7  # Sunday = 0
-
-    t_idx = _tithi_index(jd_rise)
-    t_en, t_hi, paksha = tithi_name(t_idx)
-    tithi = Element(t_idx + 1, t_en, t_hi, ephem.jd_to_datetime(_find_change(_tithi_index, jd_rise), tz),
-                    {"paksha": paksha})
-
-    n_idx = _nakshatra_index(jd_rise)
-    moon_lon = ephem.sidereal_longitude(jd_rise, ephem.MOON)
-    pada = int((moon_lon % NAK_SPAN) / (NAK_SPAN / 4)) + 1
-    nakshatra = Element(n_idx + 1, *names.NAKSHATRA[n_idx],
-                        ephem.jd_to_datetime(_find_change(_nakshatra_index, jd_rise), tz), {"pada": pada})
-
-    y_idx = _yoga_index(jd_rise)
-    yoga = Element(y_idx + 1, *names.YOGA[y_idx],
-                   ephem.jd_to_datetime(_find_change(_yoga_index, jd_rise), tz), {})
-
-    k_idx = _karana_index(jd_rise)
-    karana = Element(k_idx + 1, *karana_name(k_idx),
-                     ephem.jd_to_datetime(_find_change(_karana_index, jd_rise), tz), {})
 
     segs = split_segments(sunrise, sunset, 8)
 
@@ -160,10 +189,7 @@ def compute_panchang(day: date, lat: float, lon: float, tz_name: str) -> dict:
         "sunset": sunset,
         "next_sunrise": next_sunrise,
         "vara": names.VARA[vara],
-        "tithi": tithi,
-        "nakshatra": nakshatra,
-        "yoga": yoga,
-        "karana": karana,
+        **_elements(jd_rise, tz),
         "rahu_kaal": seg(RAHU_SEGMENT, names.RAHU_KAAL),
         "gulika_kaal": seg(GULIKA_SEGMENT, names.GULIKA),
         "yamaganda": seg(YAMAGANDA_SEGMENT, names.YAMAGANDA),

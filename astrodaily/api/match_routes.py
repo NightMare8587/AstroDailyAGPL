@@ -95,8 +95,8 @@ def _pair(user: User, db: Session, profile_id: uuid.UUID):
     if other.id == me.id:
         raise HTTPException(status_code=422, detail="Choose someone other than yourself.")
     for p in (me, other):
-        if p.birth_time is None:
-            raise HTTPException(status_code=409, detail="The match needs the birth time of both people.")
+        if not p.exact:
+            raise HTTPException(status_code=409, detail=f"The match needs the birth {'city' if p.birth_time else 'time'} of both people.")
     return me, other
 
 

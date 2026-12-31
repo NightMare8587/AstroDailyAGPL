@@ -61,6 +61,10 @@ def ayanamsa(jd_ut: float) -> float:
     return swe.get_ayanamsa_ut(jd_ut)
 
 
+class NoRiseOrSet(ValueError):
+    """Near the poles the Sun or the Moon stays up or down all day."""
+
+
 def _rise_set(jd_start: float, lat: float, lon: float, rsmi: int, body: int = swe.SUN) -> float:
     _prepare()
     res, tret = swe.rise_trans(
@@ -68,7 +72,7 @@ def _rise_set(jd_start: float, lat: float, lon: float, rsmi: int, body: int = sw
     )
     if res != 0:
         name = "Moon" if body == swe.MOON else "Sun"
-        raise ValueError(f"{name} does not rise or set at this location on this date")
+        raise NoRiseOrSet(f"{name} does not rise or set at this location on this date")
     return tret[0]
 
 

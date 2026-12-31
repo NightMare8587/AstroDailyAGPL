@@ -5,12 +5,14 @@ from datetime import date, datetime, time, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo
 
+from sqlalchemy.orm import Session
+
 from ..calc import matching, names, yogas, zodiac
 from ..calc.kundli import compute_chart, resolve_birth_moment
 from ..content import yoga_text
 from ..horoscope import love_reading, service
 from ..horoscope.signals import natal_from_chart
-from ..models import BirthProfile, User
+from ..models import BirthProfile, Place, User, primary_profile
 
 
 @lru_cache(maxsize=1024)
@@ -27,13 +29,23 @@ def day_location(user: User, p: BirthProfile) -> service.DayLocation:
     return service.DayLocation(p.latitude, p.longitude, p.timezone, p.place_name, "profile")
 
 
+def help_countries(db: Session, user: User) -> tuple[str, ...]:
+    """The countries whose helplines the person is given: their home city's. Without a home city nobody knows where they
+    live: India's, and before it their own birth country's when that is another one."""
+    if user.home_place is not None:
+        return (user.home_place.country_code,)
+    me = primary_profile(user)
+    born = db.get(Place, me.place_id) if me is not None and me.place_id is not None else None
+    return ("IN",) if born is None or born.country_code == "IN" else (born.country_code, "IN")
+
+
 def _hm(value: datetime, tz: str) -> str:
     return value.astimezone(ZoneInfo(tz)).strftime("%H:%M")
 
 
 def chart_lines(p: BirthProfile) -> list[str]:
     """The birth chart as plain facts: where each planet sits and how strongly, the yogas and doshas that are present,
-    and the partnership facts the love reading uses. Needs the birth time. Derived facts only (no degrees or dates)."""
+    and the partnership facts the love reading uses. Needs the birth time and city. Derived facts only (no degrees or dates)."""
     chart = love_reading.chart_for(p)
     sun_lon = next(x["longitude"] for x in chart["planets"] if x["key"] == "Sun")
     placed = []
@@ -72,9 +84,9 @@ def chart_lines(p: BirthProfile) -> list[str]:
 
 def saved_matches(user: User, p: BirthProfile) -> list[dict]:
     """Derived compatibility facts between profile [p] and every other saved profile. No birth details are kept here:
-    only the Moon sign/star and the 36-point match when both birth times are known."""
+    only the Moon sign/star and the 36-point match when both have a full chart."""
     me = None
-    if p.birth_time is not None:
+    if p.exact:
         chart = love_reading.chart_for(p)
         me = matching.Moon(next(x["longitude"] for x in chart["planets"] if x["key"] == "Moon"))
     out = []
@@ -82,8 +94,8 @@ def saved_matches(user: User, p: BirthProfile) -> list[dict]:
         if other.id == p.id:
             continue
         label = " ".join((other.label or "").split())[:40] or "Saved person"
-        item: dict = {"label": label, "total": None, "parts": None, "moon_sign": None, "nakshatra": None}
-        if me is not None and other.birth_time is not None:
+        item: dict = {"id": other.id, "label": label, "total": None, "parts": None, "moon_sign": None, "nakshatra": None}
+        if me is not None and other.exact:
             oc = love_reading.chart_for(other)
             om = matching.Moon(next(x["longitude"] for x in oc["planets"] if x["key"] == "Moon"))
             result = matching.match(me, om)
@@ -94,7 +106,7 @@ def saved_matches(user: User, p: BirthProfile) -> list[dict]:
 
 
 def has_usable_match(user: User, p: BirthProfile) -> bool:
-    """True when [p] and at least one other saved person both have a birth time, so a match can be calculated."""
+    """True when [p] and at least one other saved person both have a full chart, so a match can be calculated."""
     return any(m["total"] is not None for m in saved_matches(user, p))
 
 
@@ -108,10 +120,10 @@ def match_lines(user: User, p: BirthProfile) -> list[str]:
     for m in matches:
         q = json.dumps(m["label"], ensure_ascii=False)
         if m["total"] is None:
-            reason = ("your own birth time is missing" if p.birth_time is None
-                      else "their birth time is missing")
-            lines.append(f"- Saved person {q}: compatibility cannot be calculated because {reason}. Say what is "
-                         "needed (a saved birth time for both people) and that the app can open Compatibility.")
+            who, lacking = ("their", next((x for x in user.profiles if x.id == m["id"]), p)) if p.exact else ("your own", p)
+            what = "birth time" if lacking.birth_time is None else "birth city"
+            lines.append(f"- Saved person {q}: compatibility cannot be calculated because {who} {what} is missing. Say what is "
+                         f"needed (a saved {what} for both people) and that the app can open Compatibility.")
         else:
             parts = ", ".join(f"{x['key'].replace('_', ' ')} {x['points']:g} of {x['max']}" for x in m["parts"])
             lines.append(f"- Saved person {q}: Moon in {m['moon_sign']}, birth star {m['nakshatra']}; "
@@ -125,9 +137,10 @@ def build_context(user: User, p: BirthProfile, day: date | None = None, *, inclu
     day = day or service.today_in(loc.timezone)
     core = service.personal_card_core(p, day, loc.latitude, loc.longitude, loc.timezone)
     pan = core["panchang"]
-    if p.birth_time is None:
-        # No birth time: only the Moon sign is known, so there is no birth star, ascendant or running period.
-        person = (f"Moon sign (rashi) {zodiac.SIGNS[p.moon_sign - 1][0]}; birth time unknown, so the birth star, "
+    if not p.exact:
+        # Only the Moon sign is known, so there is no birth star, ascendant or running period.
+        missing = "birth time unknown" if p.birth_time is None else "birth city unknown (only the country or state is)"
+        person = (f"Moon sign (rashi) {zodiac.SIGNS[service.moon_sign_of(p) - 1][0]}; {missing}, so the birth star, "
                   "ascendant and running period are not known (do not guess them).")
     else:
         natal = _natal(p.birth_date, p.birth_time, p.latitude, p.longitude, p.timezone, p.utc_offset_minutes, day)
@@ -144,7 +157,7 @@ def build_context(user: User, p: BirthProfile, day: date | None = None, *, inclu
         "Suits today: " + (" | ".join(s["reason"] for s in core["dos"]) or "nothing notable") + ".",
         "Go easy on: " + (" | ".join(s["reason"] for s in core["donts"]) or "nothing notable") + ".",
     ]
-    if p.birth_time is not None:
+    if p.exact:
         lines += chart_lines(p)
     if include_matches:
         lines += match_lines(user, p)

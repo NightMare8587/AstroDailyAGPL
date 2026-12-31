@@ -48,6 +48,7 @@ class Event:
 
 def events_between(start: datetime, end: datetime) -> list[Event]:
     """Every sign change and station of the tracked planets from ``start`` to ``end``, oldest first."""
+    start, end = start.astimezone(timezone.utc), end.astimezone(timezone.utc)  # a local day can last 23 or 25 hours
     out: list[Event] = []
     for planet in INGRESS_PLANETS:
         after = start

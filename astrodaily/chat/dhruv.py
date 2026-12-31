@@ -120,7 +120,7 @@ def welcome_copy(profile: BirthProfile, lang: str) -> tuple[str, list[str]]:
     if profile.birth_time is not None:
         moon = moonsign.moon_at_birth(profile.birth_date, profile.birth_time, profile.timezone,
                                      profile.utc_offset_minutes)
-        moon_sign, birth_star = moon.sign, moon.nakshatra
+        moon_sign, birth_star = moon.sign, moon.nakshatra if profile.exact else None
     i = int(lang == "hi")
     sign = zodiac.SIGNS[moon_sign - 1][i] if moon_sign else None
     star = names.NAKSHATRA[birth_star - 1][i] if birth_star else None

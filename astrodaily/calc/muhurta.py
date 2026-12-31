@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from . import ephem, names, zodiac
 from .festivals import _Months
-from .panchang import _find_change, _nakshatra_index, _tithi_index, compute_panchang, tithi_name
+from .panchang import _find_change, _nakshatra_index, _tithi_index, daily_panchang, tithi_name
 
 STEP = timedelta(minutes=15)
 MIN_WINDOW = timedelta(minutes=30)
@@ -246,8 +246,10 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
                  direction: str | None = None, birth_nak: int | None = None) -> MuhurtaDay:
     """``direction`` (east, south, west, north) applies to travel; ``birth_nak`` (0..26) is the person's birth star."""
     months = months or _Months()
-    pan = compute_panchang(day, lat, lon, tz_name)
+    pan = daily_panchang(day, lat, lon, tz_name)
     sunrise, sunset = pan["sunrise"], pan["sunset"]
+    if sunrise is None:  # near the poles: without a daytime there are no times to rate, so the day is never suggested
+        return MuhurtaDay(day, "okay")
     vara = (day.weekday() + 1) % 7
     kaals = [(pan[k].start, pan[k].end, k) for k in ("rahu_kaal", "yamaganda", "gulika_kaal")]
     slots = [s for s in pan["choghadiya"] if s.start < sunset and s.end > sunrise]
@@ -344,8 +346,8 @@ def evaluate_range(task_id: str, first: date, days: int, lat: float, lon: float,
 class DayDetail:
     date: date
     timezone: str
-    sunrise: datetime
-    sunset: datetime
+    sunrise: datetime | None  # None near the poles on a day without one; then only the tithi and nakshatra are known
+    sunset: datetime | None
     tithi: Reason
     paksha: str
     nakshatra: Reason
@@ -358,8 +360,13 @@ class DayDetail:
 def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str, direction: str | None = None,
                birth_nak: int | None = None) -> DayDetail:
     """One day in full: the panchang pieces people look up (choghadiya, Rahu Kaal and the rest) and the task's verdict."""
-    pan = compute_panchang(day, lat, lon, tz_name)
+    pan = daily_panchang(day, lat, lon, tz_name)
     sunset = pan["sunset"]
+    t = pan["tithi"]
+    if sunset is None:
+        return DayDetail(date=day, timezone=tz_name, sunrise=None, sunset=None, tithi=Reason(t.en, t.hi),
+                         paksha=t.extra["paksha"], nakshatra=Reason(pan["nakshatra"].en, pan["nakshatra"].hi),
+                         choghadiya=[], spans=[], muhurtas=[], task=MuhurtaDay(day, "okay"))
     slots = [
         Slot(s.en, s.hi, s.start, s.end, s.nature or "neutral", CHOGHADIYA_MEANING[s.en], s.start >= sunset)
         for s in pan["choghadiya"]
@@ -374,7 +381,6 @@ def day_detail(task_id: str, day: date, lat: float, lon: float, tz_name: str, di
                    "good" if good else "bad")
         for i, (en, hi, good) in enumerate(DAY_MUHURTAS)
     ]
-    t = pan["tithi"]
     return DayDetail(
         date=day, timezone=tz_name, sunrise=pan["sunrise"], sunset=sunset,
         tithi=Reason(t.en, t.hi), paksha=t.extra["paksha"], nakshatra=Reason(pan["nakshatra"].en, pan["nakshatra"].hi),
