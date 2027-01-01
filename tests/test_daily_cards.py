@@ -192,7 +192,7 @@ def test_the_rashi_card_carries_them_and_nothing_old_changed(api):
     assert set(body) == {
         "date", "subject", "level", "location", "score", "areas", "dos", "donts", "theme", "coming_up", "windows",
         "windows_locked", "why", "panchang", "requested_language", "text_language", "translated", "disclaimer",
-        "generated_by", "engine_version", "ruleset_version", "scoring_version", "daily_cards"}
+        "generated_by", "engine_version", "ruleset_version", "scoring_version", "daily_cards", "for_you"}
     assert "daily" not in body
 
 

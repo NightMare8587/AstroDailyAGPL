@@ -209,6 +209,14 @@ Card shape: `date`, `location`, `score`, `headline`, `areas` (score and short no
 `donts[3]`, `windows` (best and avoid, with times), `theme`, `why[]` (signals, readable), `language`,
 `generated_by` (`rules` or `rules+llm`), `engine_version`, `content_version`.
 
+**`for_you` (the personal line).** The person's own card (`/v1/me/horoscope`, `/v1/profiles/{id}/horoscope`) has
+`for_you: {level, headline, reasons: [{good, text}], names}` in the request's `lang`, from two checks the card already
+makes: Tara Bala and Chandra Bala. Both good is `good`, one is `normal`, neither is `finish`; the birth star's own day
+does not count as good. The `good` headline speaks of work already going on, not new starts, on a day with a rikta
+tithi, Amavasya, an inauspicious yoga, Vishti, or an Ugra, Tikshna or Mishra star, and on a day that scores 2 or less. It is `null` without a birth star (no birth time, or only an
+approximate birth place) and on cards by Moon sign. It is added to the response only, never to a cached card, and it
+changes no score. Code: `horoscope/for_you.py`.
+
 ### 8.2 Storage
 
 - `content_snippets`: the library above.
