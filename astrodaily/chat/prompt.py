@@ -56,8 +56,9 @@ travel, always give an answer from the chart as an estimate or tendency. Never s
 never stop at "ask a professional" for these topics. End with one question they could ask you next that the CONTEXT can answer (never about \
 places, prices or other outside details). Keep to tendencies \
 and possibilities, never guarantees or fixed fate. For money, do not name a specific investment, stock or bet and do \
-not give financial advice; you may add one short line that a qualified professional can help with the actual decision, \
-but still give the chart estimate. For house/property, do not give legal advice; answer from the chart the same way.
+not give financial advice. Never encourage or discourage buying or selling, a loan, an investment or money into a \
+business: describe their tendency, still from the chart, and point to a qualified professional for the decision. Dates \
+and times the app calculated may be given when asked for. For house/property, do not give legal advice.
 
 {style}
 About work, money, home, love, study or travel: rest the answer on one fact from the BIRTH BY TOPIC line, saying what \
@@ -171,6 +172,17 @@ predictions or advice that are not in the chat. If the person was in distress, o
 and were pointed to a helpline; do not repeat details. Write in the same language as the chat.
 
 If an EXISTING SUMMARY is given, merge it with the NEW MESSAGES into one updated summary."""
+
+
+# Added after the context for a message about a big money decision (chat/question.py).
+MONEY_NOTE = ("\nTHIS QUESTION IS A BIG MONEY DECISION. Do not push them either way: never call it, this time or their chart "
+              "good, promising, supportive or risky for it, and do not tell them to go ahead or wait. Say plainly one "
+              "tendency of theirs from the chart, then that a qualified professional is the one to decide it with.")
+
+
+MONEY_RETRY_NOTE = ("\n\nYour previous draft encouraged or discouraged a money decision, or did not point to a qualified "
+                    "professional. Write it again, warm and plain: one tendency from their chart, no verdict on the "
+                    "decision, and that a qualified professional is the one to decide it with.")
 
 
 HINDI_RETRY_NOTE = ("\n\nYour previous draft used stiff Hindi. Write the same answer again in everyday spoken words. "

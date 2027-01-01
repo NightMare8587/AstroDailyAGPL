@@ -3,6 +3,7 @@ import logging
 import math
 import re
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, timezone
@@ -19,12 +20,13 @@ from . import dhruv, followups
 from .dhruv import KIND as DHRUV
 from .context import build_context, day_location, has_usable_match, help_countries
 from .llm import LlmClient, LlmError, LlmResult, Turn
-from .prompt import HINDI_RETRY_NOTE, RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
-from .question import context_options, stiff_hindi, why_line
+from .prompt import HINDI_RETRY_NOTE, MONEY_NOTE, MONEY_RETRY_NOTE, RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
+from .question import big_money, context_options, money_reply_breaks, stiff_hindi, why_line
 from .safety import FALLBACK_REPLY, breaks_tone_rules, crisis_reply, is_crisis
 
 log = logging.getLogger("astrodaily.chat")
 USAGE_WINDOW = timedelta(hours=24)
+WAIT_EVERY_SECONDS = 10
 PHOTO_MARKER = "[photo]"
 _COMPATIBILITY = re.compile(
     r"(compatib|\bmatch(?:ing)?\b|kundli\s*milan|gun[a]?\s*milan|ashtakoot|soulmate|life\s*partner|"
@@ -83,6 +85,7 @@ class _Prep:
     note: str = ""
     today: date | None = None
     said: list[str] = field(default_factory=list)
+    money: bool = False  # about a big money decision: the answer is checked before any of it is shown
 
 
 @dataclass
@@ -160,17 +163,21 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     last = messages[-1] if messages and screen is None else None
     asked = (last.text, last.chips) if last is not None and last.notification_log_id is not None else None
     last_answer = messages[-1].text if messages and messages[-1].role == "assistant" else None
+    previous = next((t.text for t in reversed(history) if t.role == "user"), None)
+    money = big_money(text, [t.text for t in history if t.role == "user"])
     options = context_options(
-        text, next((t.text for t in reversed(history) if t.role == "user"), None), last_answer,
+        text, previous, last_answer,
         plain_turn=image is None and screen is None and not conv.topic and asked is None)
     facts = build_context(user, profile, include_matches=include_matches, **options) + why_line(text, last_answer)
+    facts += MONEY_NOTE if money else ""
     system = system_prompt(lang, facts, conv.summary, screen if screen is not None else _topic(conv),
                            dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None, asked=asked,
                            countries=help_countries(db, user))
     action = None
     if wants_compatibility(text) and not has_usable_match(user, profile):
         action = {"type": "open_match"}
-    prep = _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action)
+    prep = _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action,
+                 money=money)
     # Only in Dhruv's own chat: that is where he would ask. Not for someone who wants him to start nothing.
     prefs = user.notification_prefs
     if followups.enabled() and conv.kind == DHRUV and (prefs is None or prefs.dhruv_frequency != "off"):
@@ -186,16 +193,23 @@ def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
-    """The checks on a finished answer: one retry with a note. A second answer that still breaks the tone rules becomes a
-    fixed fallback; stiff Hindi alone never blocks an answer."""
-    if not result.text:  # nothing but the silent event line: ask once more, without that instruction
+    """The checks on a finished answer: at most one more call, whatever is wrong with the first. A second answer that
+    still breaks the tone rules becomes a fixed fallback. A money verdict or stiff Hindi alone never blocks an answer."""
+    retried = not result.text  # nothing but the silent event line: ask once more, without that instruction
+    if retried:
         result = client.generate(prep.system, prep.turns)
+    note = None
+    if not retried and prep.money and money_reply_breaks(result.text):
+        note = MONEY_RETRY_NOTE
+    elif not retried and lang == "hi" and stiff_hindi(result.text, prep.turns[-1].text):
+        note = HINDI_RETRY_NOTE
     if breaks_tone_rules(result.text):
-        log.info("model reply broke tone rules; retrying once")
-        result = client.generate(prep.system + RETRY_NOTE, prep.turns)
-    elif lang == "hi" and stiff_hindi(result.text, prep.turns[-1].text):
+        if not retried:
+            log.info("model reply broke tone rules; retrying once")
+            result = client.generate(prep.system + RETRY_NOTE + (MONEY_RETRY_NOTE if prep.money else ""), prep.turns)
+    elif note:
         try:
-            again = client.generate(prep.system + HINDI_RETRY_NOTE, prep.turns)
+            again = client.generate(prep.system + note, prep.turns)
         except LlmError:
             again = None
         if again is not None and again.text and not breaks_tone_rules(again.text):
@@ -211,6 +225,12 @@ def _without_marker(prep: _Prep, result: LlmResult) -> tuple[LlmResult, list[str
         return result, []
     text, notes = followups.split_marker(result.text)
     return replace(result, text=text.strip()), notes
+
+
+def _answer(client: LlmClient, prep: _Prep, lang: str) -> tuple[str, str, LlmResult, list[str]]:
+    """A whole answer, checked, with the event lines the model added."""
+    first, notes = _without_marker(prep, client.generate(prep.system + prep.note, prep.turns))
+    return *_checked(client, prep, first, lang), notes
 
 
 def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str, source: str,
@@ -274,8 +294,7 @@ def respond(db: Session, user: User, conv: ChatConversation, text: str, lang: st
         if prep.crisis:
             out = _store(db, conv, shown, lang, crisis_reply(lang, help_countries(db, user)), "safety", None, prep, free)
         else:
-            first, notes = _without_marker(prep, client.generate(prep.system + prep.note, prep.turns))
-            reply, source, result = _checked(client, prep, first, lang)
+            reply, source, result, notes = _answer(client, prep, lang)
             out = _store(db, conv, shown, lang, reply, source, result, prep, free, notes)
     compact(db, conv, client)
     return out
@@ -287,7 +306,7 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
                    ) -> Iterator[tuple[str, object]]:
     """The same turn as ``respond``, as events: ("delta", text) while the model writes, ("replace", text) if the tone
     check swaps the finished answer for another, then ("done", Reply). Nothing is stored unless it
-    finishes."""
+    finishes. A big money question is shown only once checked: ("wait", "") events keep the connection open meanwhile."""
     shown = stored_text(text, image is not None)
     with _free_reply(db, conv, screen) as free:
         prep = _prepare(db, user, conv, shown, lang, client, dhruv_client, screen, image=image, image_mime=image_mime,
@@ -295,6 +314,19 @@ def respond_stream(db: Session, user: User, conv: ChatConversation, text: str, l
         if prep.crisis:
             out = _store(db, conv, shown, lang, crisis_reply(lang, help_countries(db, user)), "safety", None, prep, free)
             yield "replace", out.message.text
+        elif prep.money:
+            # Two model calls can outlast what the app waits for (40 s for the headers, 30 s of silence).
+            pool = ThreadPoolExecutor(max_workers=1)  # only the model is called there, never the database
+            try:
+                job = pool.submit(_answer, client, prep, lang)
+                yield "wait", ""
+                while not wait([job], timeout=WAIT_EVERY_SECONDS).done:
+                    yield "wait", ""
+                reply, source, result, notes = job.result()
+            finally:
+                pool.shutdown(wait=False)
+            out = _store(db, conv, shown, lang, reply, source, result, prep, free, notes)
+            yield "delta", reply
         else:
             result = None
             marker = followups.MarkerFilter() if prep.note else None

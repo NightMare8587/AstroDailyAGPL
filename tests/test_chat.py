@@ -659,6 +659,8 @@ def sse(response):
     """The events of a server-sent-events body as (name, data) pairs."""
     out = []
     for block in response.text.strip().split("\n\n"):
+        if block.startswith(":"):  # a comment that only keeps the connection open
+            continue
         name, data = block.split("\n")
         out.append((name.removeprefix("event: "), json.loads(data.removeprefix("data: "))))
     return out

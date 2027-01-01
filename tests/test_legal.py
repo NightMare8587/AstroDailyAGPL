@@ -46,12 +46,41 @@ def test_contact_block_defaults_to_the_support_address_and_can_be_overridden(cli
 
 def test_pages_match_the_website(client):
     terms = client.get("/legal/terms").text
-    assert "<h2>Premium</h2>" in terms and "Refunds follow Google Play" in terms
+    assert "<h2>Premium</h2>" in terms and 'Refunds are explained in <a href="https://astrodaily.co.in/refunds.html">' in terms
     assert "Creative Commons" in terms
     privacy = client.get("/legal/privacy").text
     assert "Subscription:" in privacy and "GitHub" in privacy
     assert "Usage and crashes" in privacy and "Firebase Analytics and Crashlytics" in privacy
     assert 'href="/legal/privacy"' in terms and 'href="https://astrodaily.co.in/delete-account.html"' in privacy
+
+
+def test_payments_are_google_play_with_one_line_for_past_razorpay_ones(client):
+    terms, privacy = client.get("/legal/terms").text, client.get("/legal/privacy").text
+    assert terms.count("Razorpay") == 1 and privacy.count("Razorpay") == 1
+    assert "3-day free trial" in terms and "paid through Razorpay in the past" in terms
+    assert "Google Play takes the payment" in privacy
+
+
+def test_meta_trial_starts_and_the_advertising_id_are_said_and_there_is_no_draft_line(client):
+    privacy = client.get("/legal/privacy").text
+    assert "that a free trial started and its price, your phone's advertising ID" in privacy
+    assert "delete or reset the advertising ID" in privacy
+    for path in ("/legal/terms", "/legal/privacy"):
+        page = client.get(path).text
+        assert "draft" not in page and "Last updated 1 January 2027" in page
+
+
+@pytest.mark.parametrize("path,title,words", [
+    ("/legal/terms", "नियम और शर्तें", ["यह सलाह नहीं है", "मार्गदर्शन के लिए हैं", "3 दिन", "14416", 'href="/legal/privacy?lang=hi"']),
+    ("/legal/privacy", "गोपनीयता नीति", ["Meta (Facebook SDK)", "विज्ञापन आईडी", "मुफ़्त ट्रायल",
+                                          'href="https://astrodaily.co.in/hi/delete-account.html"'])])
+def test_the_hindi_pages(client, path, title, words):
+    page = client.get(path, params={"lang": "hi"}).text
+    assert '<html lang="hi">' in page and f"<h1>{title}</h1>" in page and "अंतिम अपडेट 1 जनवरी 2027" in page
+    assert "support@astrodaily.co.in" in page and "{email}" not in page
+    for word in words:
+        assert word in page, word
+    assert '<html lang="en">' in client.get(path, params={"lang": "fr"}).text
 
 
 def test_pages_are_not_in_the_api_docs(client):

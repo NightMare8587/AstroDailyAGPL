@@ -387,7 +387,9 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
         pending = first
         while True:
             kind, value = pending
-            if kind == "done":
+            if kind == "wait":
+                yield ": wait\n\n"  # a comment: the app reads only "event:" and "data:" lines
+            elif kind == "done":
                 yield _sse("done", _reply_out(db, user, conv, value, screen).model_dump(mode="json", exclude_none=True))
             else:
                 yield _sse(kind, {"text": value})
