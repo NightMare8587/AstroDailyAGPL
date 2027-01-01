@@ -57,11 +57,14 @@ def record_purchase(db: Session, user: User, info: PurchaseInfo, token: str, sou
         raise TokenBelongsToSomeoneElse
     if row is None:
         row = Subscription(user_id=user.id, product_id=info.product_id, source=source, purchase_token=token,
-                           expires_at=info.expires_at, auto_renewing=info.auto_renewing, trial=info.trial)
+                           expires_at=info.expires_at, auto_renewing=info.auto_renewing, trial=info.trial,
+                           renewal_price=shown_price)
         db.add(row)
     else:
+        if shown_price is not None or row.product_id != info.product_id:
+            row.renewal_price = shown_price
+        row.product_id = info.product_id
         row.expires_at, row.auto_renewing, row.trial = info.expires_at, info.auto_renewing, info.trial
-    row.renewal_price = shown_price
     db.commit()
     db.refresh(user)
     return row

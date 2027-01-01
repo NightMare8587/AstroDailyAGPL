@@ -161,6 +161,27 @@ def test_buying_over_the_api_with_google(client, google):
     assert google.posts  # acknowledged
 
 
+def test_recovering_a_purchase_preserves_its_plan_price(client, google):
+    h = login(client)
+    original = {"amount_micros": 299_000_000, "currency": "INR"}
+    updated = {"amount_micros": 349_000_000, "currency": "INR"}
+    purchase_body = {"product_id": "monthly", "purchase_token": TOKEN}
+
+    def post(expected, **fields):
+        response = client.post("/v1/me/subscription", headers=h, json=purchase_body | fields)
+        assert response.status_code == 200, response.text
+        assert response.json()["renewal_price"] == expected
+        assert client.get("/v1/me/subscription", headers=h).json()["renewal_price"] == expected
+
+    post(original, shown_price=original)
+    post(original)
+    post(original, shown_price={"amount_micros": -1, "currency": "INR"})
+    post(updated, shown_price=updated)
+
+    google.reply = Reply(200, purchase(plan="yearly"))
+    post(None, product_id="yearly")
+
+
 @pytest.mark.parametrize("shown_price, expected", [
     ({"amount_micros": 299_000_000, "currency": "INR"}, {"amount_micros": 299_000_000, "currency": "INR"}),
     (None, None),
