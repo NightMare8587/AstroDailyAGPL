@@ -20,6 +20,7 @@ from ..content.apply import localize
 from ..db import get_db, get_optional_db
 from ..horoscope import service
 from ..horoscope.card import DISCLAIMER
+from ..horoscope.for_you import for_you
 from ..horoscope.report import ENGINE_VERSION
 from ..horoscope import rules
 from ..horoscope.rules import RULESET_VERSION
@@ -116,6 +117,19 @@ class DailyDaysOut(BaseModel):
     days: list[DailyDayOut]
 
 
+class ForYouReason(BaseModel):
+    good: bool
+    text: str
+
+
+class ForYouOut(BaseModel):
+    """The person's own line for the day, in the request's language. See horoscope/for_you.py."""
+    level: Literal["good", "normal", "finish"]
+    headline: str
+    reasons: list[ForYouReason]
+    names: str                  # the traditional names of the two checks
+
+
 class HoroscopeOut(BaseModel):
     date: date_type
     subject: SubjectOut
@@ -140,6 +154,7 @@ class HoroscopeOut(BaseModel):
     ruleset_version: str
     scoring_version: str
     daily_cards: list[DailyCardOut] = []   # in the order they are shown
+    for_you: ForYouOut | None = None   # the person's own card only, and only when the birth star is known
 
 
 class WidgetOut(BaseModel):
@@ -264,7 +279,10 @@ def _personal(p: BirthProfile, user: User, db: Session, date: date_type | None, 
     sign, _, _ = profile_moon(p)  # the person's Moon sign, so the app can show its name
     subject = SubjectOut(type="profile", profile_id=p.id, rashi=sign,
                          rashi_name=_rashi_subject(sign).rashi_name if sign else None)
-    card = _response(_profile_card(p, day, loc), loc, subject, lang, db, f"profile:{p.id}")
+    core = _profile_card(p, day, loc)
+    card = _response(core, loc, subject, lang, db, f"profile:{p.id}")
+    line = for_you(core, lang)
+    card.for_you = ForYouOut(**line) if line else None
     if not premium and get_settings().daily_horoscope_requires_premium:
         card.windows, card.windows_locked = WindowsOut(best=[], avoid=[]), True
         card.daily_cards = [c for c in card.daily_cards if c.kind != "good_time"]  # it is one of the times
