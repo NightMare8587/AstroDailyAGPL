@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user, get_optional_user
 from ..billing import razorpay, service
+from ..billing.display_price import DisplayPrice, checked_price
 from ..billing.paywall_video import PaywallVideo, paywall_video
 from ..billing.plans import get_plans
 from ..billing.verify import BillingNotConfigured, InvalidPurchase, StoreUnavailable, get_verifier, utc_now
@@ -41,11 +42,13 @@ class SubscriptionOut(BaseModel):
     trial: bool = False
     source: str | None = None  # who takes this subscription's money
     provider: str
+    renewal_price: DisplayPrice | None = None
 
 
 class PurchaseIn(BaseModel):
     product_id: Literal["monthly", "yearly"] | None = None  # optional with Google: the plan is read from the store
     purchase_token: str = Field(min_length=8, max_length=512)
+    shown_price: object = None  # bad display metadata must not stop purchase verification
 
 
 def subscription_out(user: User) -> SubscriptionOut:
@@ -64,7 +67,8 @@ def subscription_out(user: User) -> SubscriptionOut:
         ends -= timedelta(hours=get_settings().razorpay_grace_hours)
     return SubscriptionOut(premium=True, plan=sub.product_id, expires_at=ends,
                            auto_renewing=sub.auto_renewing, trial=sub.trial,
-                           source=razorpay.SOURCE if sub.source in razorpay.SOURCES else sub.source, provider=provider)
+                           source=razorpay.SOURCE if sub.source in razorpay.SOURCES else sub.source, provider=provider,
+                           renewal_price=sub.renewal_price if sub.source == "google" and sub.auto_renewing else None)
 
 
 @router.get("/v1/plans", response_model=PlansOut)
@@ -112,7 +116,8 @@ def buy(body: PurchaseIn, user: User = Depends(get_current_user), db: Session = 
     except StoreUnavailable:
         raise HTTPException(status_code=503, detail="The store could not be reached. Try again in a moment.")
     try:
-        service.record_purchase(db, user, info, body.purchase_token, verifier.name)
+        shown_price = checked_price(body.shown_price) if verifier.name == "google" else None
+        service.record_purchase(db, user, info, body.purchase_token, verifier.name, shown_price)
     except service.TokenBelongsToSomeoneElse:
         raise HTTPException(status_code=409, detail="That purchase belongs to another account.")
     return subscription_out(user)

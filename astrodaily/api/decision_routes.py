@@ -1,7 +1,7 @@
-"""The one free answer for a new account behind the hard paywall, and the dates it unlocks.
+"""The first answer for a new account and the dates it unlocks.
 
-While the account is locked the response has no dates at all (``when`` is null), only the words for what is behind the
-lock. Once a trial or subscription runs, ``when`` holds the real dates, worked out with the muhurta rules from today on."""
+Free open-start accounts see the first good date. In the legacy hard-paywall flow, free accounts see the words.
+With Premium, ``when`` holds all the recommended dates, worked out with the muhurta rules from today on."""
 import uuid
 from datetime import date as date_type
 from datetime import datetime, timedelta
@@ -88,6 +88,7 @@ class AnswerOut(BaseModel):
     when_line: ReasonOut
     when: WhenOut | None  # null while locked
     created_at: datetime
+    more_dates: int = 0
 
 
 class DecisionOut(BaseModel):
@@ -100,7 +101,7 @@ def _when(user: User, db: Session, row: DecisionAnswer) -> WhenOut:
     today = service.today_in(loc.timezone)
     where = (loc.latitude, loc.longitude, loc.timezone)
     if row.choice != "date":
-        return WhenOut(timezone=loc.timezone, groups=[
+        return WhenOut(timezone=loc.timezone, day=None, groups=[
             GroupOut(task=t, days=[_day_out(d) for d in _compute(decision.find_dates, t, today, *where)])
             for t in decision.DATE_TASKS[row.texts.get("topic", "general") if row.choice == "other" else row.choice]])
     nak = _birth_nakshatra(user, row.task)
@@ -120,10 +121,31 @@ def _better(task: str, day: muhurta.MuhurtaDay, today: date_type, where: tuple, 
 def _out(user: User, db: Session, row: DecisionAnswer | None) -> DecisionOut:
     answer = None
     if row is not None:
+        premium = is_premium(user)
+        preview = paywall.open_start(user) and not premium
+        when = _when(user, db, row) if premium or preview else None
         answer = AnswerOut(choice=row.choice, task=row.task, date=row.event_date, created_at=aware(row.created_at),
                            question=row.texts["question"], messages=row.texts["messages"],
-                           when_line=row.texts["when_line"], when=_when(user, db, row) if is_premium(user) else None)
+                           when_line=row.texts["when_line"], when=when)
+        if preview and when is not None:
+            answer.more_dates = _first_good_date(when)
     return DecisionOut(locked=paywall.is_locked(user), answer=answer)
+
+
+def _first_good_date(when: WhenOut) -> int:
+    """Keep the earliest recommended day across activities, using activity order to break ties."""
+    dates = [(day.date, group.task, day) for group in when.groups for day in group.days]
+    if when.day is not None and when.day.rating in ("good", "best"):
+        dates.insert(0, (when.day.date, None, when.day))
+    when.day = None
+    when.groups = []
+    if dates:
+        _, task, day = min(dates, key=lambda item: item[0])
+        if task is None:
+            when.day = day
+        else:
+            when.groups = [GroupOut(task=task, days=[day])]
+    return max(0, len(dates) - 1)
 
 
 def _saved(db: Session, user: User) -> DecisionAnswer | None:
@@ -131,7 +153,9 @@ def _saved(db: Session, user: User) -> DecisionAnswer | None:
 
 
 def _enter(user: User, db: Session) -> None:
-    """The app asking for these screens can show the paywall, so from now on the account is held to it."""
+    """Allow first answers for either cohort and record the legacy app's ability to show the lock."""
+    if paywall.open_start(user):
+        return
     if not paywall.applies(user):
         raise HTTPException(status_code=404, detail="Not found")
     if user.paywall_gated_at is None:
@@ -139,9 +163,9 @@ def _enter(user: User, db: Session) -> None:
         db.commit()
 
 
-@router.get("", response_model=DecisionOut)
+@router.get("", response_model=DecisionOut, response_model_exclude_unset=True)
 def my_decision(user: User = Depends(require_consent), db: Session = Depends(get_db)) -> DecisionOut:
-    """The saved answer, if there is one. 404 for an account the hard paywall does not apply to."""
+    """The saved answer, if there is one, for either onboarding cohort."""
     _enter(user, db)
     return _out(user, db, _saved(db, user))
 
@@ -167,7 +191,7 @@ def understand_question(body: UnderstandIn, request: Request, user: User = Depen
     return UnderstandOut(kind=out.kind, topic=out.topic, line=line)
 
 
-@router.post("", response_model=DecisionOut)
+@router.post("", response_model=DecisionOut, response_model_exclude_unset=True)
 def ask_decision(body: DecisionIn, user: User = Depends(require_consent), db: Session = Depends(get_db)) -> DecisionOut:
     """Dhruv's free answer: once per account. Asking again, whatever the question, returns the first answer."""
     _enter(user, db)

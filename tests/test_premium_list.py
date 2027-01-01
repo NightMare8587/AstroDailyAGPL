@@ -134,7 +134,7 @@ def test_a_listed_account_is_unlocked_from_the_hard_paywall_and_locked_again_whe
 def test_the_app_is_told_premium_without_a_purchase(client, monkeypatch):
     auth = login(client)
     plain = {"premium": True, "plan": None, "expires_at": None, "auto_renewing": False, "trial": False, "source": None,
-             "provider": "none"}
+             "provider": "none", "renewal_price": None}
     listed(monkeypatch, ME)
     assert status(client, auth) == plain
     monkeypatch.setattr(service, "utc_now", lambda: datetime(2027, 1, 1, tzinfo=timezone.utc))

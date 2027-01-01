@@ -342,6 +342,8 @@ class Subscription(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     auto_renewing: Mapped[bool] = mapped_column(Boolean, default=True)
     trial: Mapped[bool] = mapped_column(Boolean, default=False)
+    trial_end_reminder_claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    renewal_price: Mapped[dict[str, int | str] | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # refunded or charged back
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)

@@ -74,6 +74,11 @@ class WindowsOut(BaseModel):
     avoid: list[WindowOut]
 
 
+class TimeWindowOut(BaseModel):
+    start: datetime
+    end: datetime
+
+
 class ElementOut(Named):
     number: int
     ends_at: datetime
@@ -143,6 +148,7 @@ class HoroscopeOut(BaseModel):
     coming_up: SignalOut | None
     windows: WindowsOut
     windows_locked: bool = False   # the good and go-easy times are for paying users: the lists above are empty
+    rahu_kaal: TimeWindowOut | None = None
     why: list[SignalOut]
     panchang: PanchangBriefOut
     requested_language: Lang
@@ -208,11 +214,13 @@ def _day(requested: date_type | None, loc: service.DayLocation) -> date_type:
 
 def _response(core: dict[str, Any], loc: service.DayLocation, subject: SubjectOut, lang: Lang,
               db: Session | None, seed: str) -> HoroscopeOut:
+    rahu = next((w for w in core["windows"]["avoid"] if w["label"] == "Rahu Kaal"), None)
     card, in_lang = localize(service.with_location(core, loc), content_catalog.get_catalog(db), lang,
                              f"{seed}:{core['date']}")
     return HoroscopeOut(
         **card, daily_cards=service.daily_cards(core["date"], loc.latitude, loc.longitude, loc.timezone, subject.rashi), subject=subject, requested_language=lang, text_language=lang if in_lang else "en",
         translated=in_lang, disclaimer=Named(**DISCLAIMER_NAMED),
+        rahu_kaal=TimeWindowOut(start=rahu["start"], end=rahu["end"]) if rahu else None,
     )
 
 

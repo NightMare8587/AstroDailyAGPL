@@ -23,11 +23,24 @@ from .service import aware, is_premium
 
 def applies(user: User, now: datetime | None = None) -> bool:
     """True when this account belongs to the hard paywall, whether or not it has paid."""
-    start = get_settings().hard_paywall_from
+    settings = get_settings()
+    start = settings.hard_paywall_from
+    if settings.open_start_from is not None:
+        return False
     if start is None or user.created_at is None:
         return False
     start = aware(start).astimezone(timezone.utc)
     return (now or utcnow()) >= start and aware(user.created_at) >= start
+
+
+def open_start(user: User) -> bool:
+    start = get_settings().open_start_from
+    return start is not None and user.created_at is not None and aware(user.created_at) >= aware(start)
+
+
+def early_paywall(user: User) -> bool:
+    return (open_start(user) and get_settings().early_paywall and user.paywall_seen_at is None
+            and not is_premium(user))
 
 
 def is_locked(user: User, now: datetime | None = None) -> bool:
@@ -57,7 +70,8 @@ def gate(creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
     """Router dependency for everything a locked account may not use. It says nothing about who is signed in: a missing or
     bad token passes through, and the endpoint answers that itself. Works for the app's, the widget's and the quick-ask
     token."""
-    if get_settings().hard_paywall_from is None or creds is None or db is None:
+    settings = get_settings()
+    if settings.open_start_from is not None or settings.hard_paywall_from is None or creds is None or db is None:
         return
     user_id = _user_id(creds.credentials)
     user = db.get(User, user_id) if user_id is not None else None

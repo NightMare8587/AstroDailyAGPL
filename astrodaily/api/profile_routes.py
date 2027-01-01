@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..billing import paywall
+from ..billing.display_price import DisplayPrice
 from ..config import get_settings
 from ..db import get_db
 from ..calc import moonsign
@@ -273,6 +274,8 @@ class SubscriptionExport(BaseModel):
     expires_at: datetime
     auto_renewing: bool
     trial: bool
+    trial_end_reminder_claimed_at: datetime | None = None
+    renewal_price: DisplayPrice | None = None
     created_at: datetime
 
 
@@ -384,6 +387,8 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                      notifications=_notifications_export(user),
                      subscriptions=[SubscriptionExport(product_id=s.product_id, source=s.source, expires_at=s.expires_at,
                                                        auto_renewing=s.auto_renewing, trial=s.trial,
+                                                       trial_end_reminder_claimed_at=s.trial_end_reminder_claimed_at,
+                                                       renewal_price=s.renewal_price,
                                                        created_at=s.created_at) for s in user.subscriptions],
                      chats=[ChatExport(id=str(c.id), title=c.title, summary=c.summary, created_at=c.created_at,
                                        messages=[ChatMessageExport(role=m.role, text=m.text, created_at=m.created_at)

@@ -161,6 +161,33 @@ def test_buying_over_the_api_with_google(client, google):
     assert google.posts  # acknowledged
 
 
+@pytest.mark.parametrize("shown_price, expected", [
+    ({"amount_micros": 299_000_000, "currency": "INR"}, {"amount_micros": 299_000_000, "currency": "INR"}),
+    (None, None),
+    ({"amount_micros": 0, "currency": "USD"}, None),
+    ({"amount_micros": 10**20, "currency": "INR"}, None),
+    ({"amount_micros": -1, "currency": "USD"}, None),
+    ({"amount_micros": True, "currency": "USD"}, None),
+    ({"amount_micros": "299000000", "currency": "INR"}, None),
+    ({"amount_micros": 299_000_000, "currency": "ZZZ"}, None),
+    (["INR", 299_000_000], None),
+])
+def test_purchase_display_price_is_optional_and_does_not_affect_verification(client, rtdn, shown_price, expected):
+    h = login(client)
+    data = purchase()
+    data["lineItems"][0]["autoRenewingPlan"]["recurringPrice"] = {"currencyCode": "INR", "units": "253"}
+    rtdn.reply = Reply(200, data)
+    body = {"product_id": "monthly", "purchase_token": TOKEN}
+    if shown_price is not None:
+        body["shown_price"] = shown_price
+    response = client.post("/v1/me/subscription", headers=h, json=body)
+    assert response.status_code == 200 and response.json()["premium"]
+    assert response.json()["renewal_price"] == expected
+    assert push(client).status_code == 204
+    rtdn.fail = True  # reading the subscription must not ask Play
+    assert client.get("/v1/me/subscription", headers=h).json()["renewal_price"] == expected
+
+
 def test_play_free_trial_is_labelled_until_it_renews(client, rtdn):
     h = login(client)
     trial = purchase(days=7)

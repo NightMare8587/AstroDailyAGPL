@@ -1,9 +1,9 @@
-"""Send the push messages that are due now: Dhruv's follow-ups, daily cards, planet alerts, extras, worship reminders and Premium offers.
+"""Send due reminders, daily cards, planet alerts and Premium offers.
 
     python -m astrodaily.tools.send_notifications [--dry-run]
 
-Run it every 5 to 10 minutes (Railway cron). Safe to run twice at once or to re-run: each user is claimed per
-local day before sending. Without FCM_SERVICE_ACCOUNT_JSON it only logs what it would do.
+Run it every 5 to 10 minutes (Railway cron). Claims guard repeat sends per local day, or per purchase for a trial
+reminder. Without FCM_SERVICE_ACCOUNT_JSON it only logs what it would do.
 """
 import argparse
 import logging
@@ -22,6 +22,7 @@ from ..notify.followups import run_followups_once
 from ..notify.offers import run_offers_once
 from ..notify.sender import LogSender, make_sender
 from ..notify.transit import run_transit_once
+from ..notify.trial_end import run_trial_end_once
 from ..notify.worship import run_worship_once
 
 
@@ -37,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     sender = LogSender() if args.dry_run else make_sender(s.fcm_service_account_json)  # dry-run never sends
     engine = create_engine(normalize_database_url(s.database_url))
     with Session(engine) as db:
+        trial_end = run_trial_end_once(db, sender, dry_run=args.dry_run or not s.fcm_service_account_json)
         # First: the follow-ups go ahead of other messages in Dhruv's daily limit.
         followed = run_followups_once(db, sender, max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
         res = run_once(db, sender, load_catalog(db), max_late_minutes=s.notify_max_late_minutes, dry_run=args.dry_run)
@@ -53,7 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     print("fasts:", fasts)
     print("worship:", worship)
     print("offers:", offers)
-    return 1 if any(run.errors for run in (followed, res, alerts, extras, fasts, worship, offers)) else 0
+    print("trial end:", trial_end)
+    return 1 if any(run.errors for run in (trial_end, followed, res, alerts, extras, fasts, worship, offers)) else 0
 
 
 if __name__ == "__main__":

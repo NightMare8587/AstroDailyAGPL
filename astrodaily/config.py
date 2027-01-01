@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     # The hard paywall for NEW accounts (HARD_PAYWALL_FROM, an ISO time such as 2027-01-15T00:00:00Z). Accounts created at or
     # after it get one free answer and then need a subscription; older accounts never do. Unset: off for everyone.
     hard_paywall_from: datetime | None = None
+    open_start_from: datetime | None = None
+    early_paywall: bool = True
+    open_start_chat_from: datetime = datetime(2026, 12, 29, 14, 52, 18, tzinfo=timezone.utc)
     # The clip on that paywall (PAYWALL_VIDEO): empty = none, "builtin" = the file in content/, or an https address.
     paywall_video: str = ""
     # Its captions as JSON, [{"from": 0.3, "to": 2.3, "text": "..."}]. Empty: those of the built-in clip, none for another address.
@@ -179,7 +182,7 @@ class Settings(BaseSettings):
     # client sends in X-Real-IP, so it is safe to trust there. Default: x-real-ip in production, none locally.
     client_ip_header: str | None = None
 
-    @field_validator("hard_paywall_from", mode="before")
+    @field_validator("hard_paywall_from", "open_start_from", mode="before")
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v

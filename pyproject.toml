@@ -20,6 +20,7 @@ dependencies = [
     "google-auth>=2.30",
     "requests>=2.32",
     "pyjwt>=2.8",
+    "Babel>=2.16",
 ]
 
 [project.optional-dependencies]

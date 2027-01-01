@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from ..config import get_settings
 from ..models import Subscription, User
+from .display_price import DisplayPrice
 from .verify import PurchaseInfo, utc_now
 
 
@@ -48,7 +49,8 @@ class TokenBelongsToSomeoneElse(Exception):
     pass
 
 
-def record_purchase(db: Session, user: User, info: PurchaseInfo, token: str, source: str) -> Subscription:
+def record_purchase(db: Session, user: User, info: PurchaseInfo, token: str, source: str,
+                    shown_price: DisplayPrice | None = None) -> Subscription:
     """Save a verified purchase. The same token again just refreshes it; a token already used by another account is refused."""
     row = db.scalar(select(Subscription).where(Subscription.purchase_token == token))
     if row is not None and row.user_id != user.id:
@@ -59,6 +61,7 @@ def record_purchase(db: Session, user: User, info: PurchaseInfo, token: str, sou
         db.add(row)
     else:
         row.expires_at, row.auto_renewing, row.trial = info.expires_at, info.auto_renewing, info.trial
+    row.renewal_price = shown_price
     db.commit()
     db.refresh(user)
     return row

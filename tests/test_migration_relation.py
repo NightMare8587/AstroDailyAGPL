@@ -58,7 +58,7 @@ def test_it_waits_for_its_turn_without_blocking_the_others(old):
     done = threading.Event()
     with old.connect() as busy:
         busy.execute(text("SELECT 1 FROM birth_profiles FOR UPDATE"))  # a long transaction on the table
-        run = threading.Thread(target=lambda: (command.upgrade(CFG, "head"), done.set()))
+        run = threading.Thread(target=lambda: (command.upgrade(CFG, "0035"), done.set()))
         run.start()
         slowest, end = 0.0, time.monotonic() + 7
         while time.monotonic() < end:

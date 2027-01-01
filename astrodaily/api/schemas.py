@@ -52,6 +52,8 @@ class UserOut(BaseModel):
     # The hard paywall for new accounts: whether it applies to this account, and whether it is locked right now.
     hard_paywall: bool = False
     locked: bool = False
+    open_start: bool = False
+    early_paywall: bool = False
 
     @classmethod
     def from_user(cls, user: User) -> "UserOut":
@@ -64,7 +66,8 @@ class UserOut(BaseModel):
                    home_place=PlaceOut.from_place(user.home_place) if user.home_place else None,
                    birth_place_approximate=own is not None and own.birth_place_approximate,
                    astrology_known=user.astrology_known,
-                   hard_paywall=paywall.applies(user), locked=paywall.is_locked(user))
+                   hard_paywall=paywall.applies(user), locked=paywall.is_locked(user),
+                   open_start=paywall.open_start(user), early_paywall=paywall.early_paywall(user))
 
 
 class TokenOut(BaseModel):

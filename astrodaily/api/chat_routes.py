@@ -19,13 +19,12 @@ from sqlalchemy.orm import Session
 from ..auth.deps import get_ask_user, get_current_user
 from ..auth.tokens import create_ask_token
 from ..billing.service import is_premium
-from ..chat.service import remaining_for
 from ..chat import dhruv, service as chat
 from ..chat.llm import GeminiClient, LlmClient, LlmError
 from ..config import get_settings
 from ..db import get_db
 from ..horoscope.card import DISCLAIMER
-from ..models import BirthProfile, ChatConversation, ChatMessage, ChatReport, User, primary_profile
+from ..models import BirthProfile, ChatConversation, ChatMessage, ChatReport, User, primary_profile, utcnow
 from ..ratelimit import limit
 from .dhruv_routes import FollowupOut, followup_out
 from .profile_routes import require_consent
@@ -151,6 +150,7 @@ class ReplyOut(BaseModel):
     remaining_today: int
     disclaimer: dict[str, str]
     retry_after_seconds: int | None = None
+    limit_kind: chat.LimitKind | None = None
     action: ActionOut | None = None
     followup: FollowupOut | None = None  # an event the person just mentioned: "Shall I ask how it went?"
 
@@ -163,6 +163,8 @@ class AskTokenOut(BaseModel):
 class QuickAskOut(BaseModel):
     reply: str
     remaining_today: int
+    retry_after_seconds: int | None = None
+    limit_kind: chat.LimitKind | None = None
 
 
 def _conv_out(c: ChatConversation) -> ConversationOut:
@@ -176,18 +178,24 @@ def _msg_out(m) -> MessageOut:
 
 
 def _reply_out(db: Session, user: User, conv: ChatConversation, out: chat.Reply, screen: str | None) -> ReplyOut:
-    remaining = remaining_for(db, user, conv, screen=screen)
-    retry = chat.retry_after_seconds(db, user, conv, screen=screen) if remaining == 0 else None
+    remaining, retry, kind = chat.usage_status(db, user, conv, screen=screen)
     return ReplyOut(reply=_msg_out(out.message), remaining_today=remaining, disclaimer=dict(DISCLAIMER),
-                    retry_after_seconds=retry, action=ActionOut(**out.action) if out.action else None,
+                    retry_after_seconds=retry, limit_kind=kind,
+                    action=ActionOut(**out.action) if out.action else None,
                     followup=followup_out(out.followup) if out.followup else None)
 
 
-def _daily_limit_response(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> JSONResponse:
-    retry = chat.retry_after_seconds(db, user, conv, screen=screen)
-    return JSONResponse(status_code=429, content={
+def _daily_limit_response(db: Session, user: User, conv: ChatConversation, error: chat.DailyLimitReached,
+                          *, screen: str | None = None) -> JSONResponse:
+    allowance = error.allowance
+    retry = (allowance.retry_after_seconds(utcnow()) if allowance
+             else chat.retry_after_seconds(db, user, conv, screen=screen))
+    content = {
         "detail": DAILY_LIMIT, "reason": "daily_limit", "premium": is_premium(user), "retry_after_seconds": retry,
-    }, headers={"Retry-After": str(retry)})
+    }
+    if allowance:
+        content["limit_kind"] = allowance.kind
+    return JSONResponse(status_code=429, content=content, headers={"Retry-After": str(retry)})
 
 
 def _own(db: Session, user: User, conv_id: uuid.UUID) -> ChatConversation:
@@ -301,7 +309,8 @@ def issue_ask_token(user: User = Depends(require_consent)) -> AskTokenOut:
     return AskTokenOut(token=token, expires_at=exp)
 
 
-@quick_ask_router.post("/quick-ask", response_model=QuickAskOut, dependencies=[chat_rate_limit])
+@quick_ask_router.post("/quick-ask", response_model=QuickAskOut, response_model_exclude_none=True,
+                       dependencies=[chat_rate_limit])
 def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session = Depends(get_db),
               client: LlmClient | None = Depends(get_llm_client)) -> QuickAskOut | JSONResponse:
     require_consent(user)
@@ -321,11 +330,13 @@ def quick_ask(body: MessageIn, user: User = Depends(get_ask_user), db: Session =
     try:
         out = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv,
                            image=image, image_mime=image_mime)
-    except chat.DailyLimitReached:
-        return _daily_limit_response(db, user, conv)
+    except chat.DailyLimitReached as exc:
+        return _daily_limit_response(db, user, conv, exc)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
-    return QuickAskOut(reply=out.message.text, remaining_today=remaining_for(db, user, conv))
+    remaining, retry, kind = chat.usage_status(db, user, conv)
+    return QuickAskOut(reply=out.message.text, remaining_today=remaining,
+                       retry_after_seconds=retry if kind else None, limit_kind=kind)
 
 
 @router.post("/conversations/{conv_id}/messages", response_model=ReplyOut, response_model_exclude_none=True)
@@ -337,8 +348,8 @@ def send_message(conv_id: uuid.UUID, body: ConversationMessageIn, user: User = D
     try:
         out = chat.respond(db, user, conv, text, lang, client, dhruv_client=body.dhruv, screen=screen,
                            image=image, image_mime=image_mime)
-    except chat.DailyLimitReached:
-        return _daily_limit_response(db, user, conv, screen=screen)
+    except chat.DailyLimitReached as exc:
+        return _daily_limit_response(db, user, conv, exc, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
     return _reply_out(db, user, conv, out, screen)
@@ -378,8 +389,8 @@ def send_message_stream(conv_id: uuid.UUID, body: ConversationMessageIn, user: U
                                  image=image, image_mime=image_mime)
     try:
         first = next(events)  # fails here, before any output, when the cap is reached or the model is unavailable
-    except chat.DailyLimitReached:
-        return _daily_limit_response(db, user, conv, screen=screen)
+    except chat.DailyLimitReached as exc:
+        return _daily_limit_response(db, user, conv, exc, screen=screen)
     except LlmError:
         raise HTTPException(status_code=503, detail=GUIDE_UNAVAILABLE)
 

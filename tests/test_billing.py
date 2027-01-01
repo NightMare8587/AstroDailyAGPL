@@ -67,7 +67,8 @@ def test_nothing_can_be_bought_without_a_store(api):
     h = login(api)
     assert buy(api, h).status_code == 503
     assert api.get("/v1/me/subscription", headers=h).json() == {
-        "premium": False, "plan": None, "expires_at": None, "auto_renewing": False, "trial": False, "source": None, "provider": "none"}
+        "premium": False, "plan": None, "expires_at": None, "auto_renewing": False, "trial": False, "source": None,
+        "provider": "none", "renewal_price": None}
     assert api.post("/v1/me/subscription/fake/cancel", headers=h).status_code == 404  # test-only calls do not exist
     assert api.post("/v1/me/subscription/fake/expire", headers=h).status_code == 404
 
@@ -205,12 +206,20 @@ def test_free_account_sees_today_and_tomorrow_but_not_the_days_after(api, paywal
     assert past.status_code == 200  # looking back is free
 
 
-def test_free_card_has_score_and_suggestions_but_not_the_times(api, paywall):
+@pytest.mark.parametrize("open_start", [False, True])
+def test_free_card_shows_only_rahu_kaal_while_best_time_stays_locked(api, paywall, monkeypatch, open_start):
+    if open_start:
+        monkeypatch.setenv("OPEN_START_FROM", "2000-01-01T00:00:00Z")
+        get_settings.cache_clear()
     h = login(api)
     profile(api, h)
-    c = api.get("/v1/me/horoscope", headers=h).json()
+    assert api.get("/v1/me", headers=h).json()["open_start"] is open_start
+    c = api.get("/v1/me/horoscope", headers=h, params={"lang": "hi"}).json()
     assert c["score"] and c["dos"] and c["windows_locked"] is True
     assert c["windows"] == {"best": [], "avoid": []}
+    assert c["rahu_kaal"].keys() == {"start", "end"}
+    assert datetime.fromisoformat(c["rahu_kaal"]["start"]) < datetime.fromisoformat(c["rahu_kaal"]["end"])
+    assert all(card["kind"] != "good_time" for card in c["daily_cards"])
 
 
 def test_premium_card_has_the_times_and_any_day(api, fake_store, paywall):
@@ -219,8 +228,28 @@ def test_premium_card_has_the_times_and_any_day(api, fake_store, paywall):
     buy(api, h)
     c = api.get("/v1/me/horoscope", headers=h).json()
     assert c["windows_locked"] is False and c["windows"]["best"] and c["windows"]["avoid"]
+    rahu = next(w for w in c["windows"]["avoid"] if w["label"] == "Rahu Kaal")
+    assert c["rahu_kaal"] == {key: rahu[key] for key in ("start", "end")}
+    assert any(w["label"] != "Rahu Kaal" for w in c["windows"]["avoid"])
     assert api.get("/v1/me/horoscope", headers=h,
                    params={"date": (today() + timedelta(days=40)).isoformat()}).status_code == 200
+
+
+def test_card_without_a_calculated_rahu_kaal_returns_null(api, paywall, monkeypatch):
+    from astrodaily.api import horoscope_routes
+
+    h = login(api)
+    profile(api, h)
+    profile_card = horoscope_routes._profile_card
+
+    def no_avoid_windows(*args):
+        card = profile_card(*args)
+        return {**card, "windows": {**card["windows"], "avoid": []}}
+
+    monkeypatch.setattr(horoscope_routes, "_profile_card", no_avoid_windows)
+    response = api.get("/v1/me/horoscope", headers=h)
+    assert response.status_code == 200, response.text
+    assert response.json()["rahu_kaal"] is None
 
 
 def test_the_profile_card_route_has_the_same_limits(api, paywall):

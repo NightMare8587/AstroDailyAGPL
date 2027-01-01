@@ -6,16 +6,18 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from itertools import takewhile
+from typing import Literal
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..billing.service import chat_limit, chat_topic_limit
+from ..billing.service import aware, chat_limit, chat_topic_limit, is_premium
 from ..config import get_settings
 from ..horoscope.service import today_in
-from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, DhruvFollowup, User
+from ..models import BirthProfile, ChatConversation, ChatMessage, ChatUsage, DhruvFollowup, User, primary_profile, utcnow
 from . import dhruv, followups
 from .dhruv import KIND as DHRUV
 from .context import build_context, day_location, has_usable_match, help_countries
@@ -28,6 +30,7 @@ log = logging.getLogger("astrodaily.chat")
 USAGE_WINDOW = timedelta(hours=24)
 WAIT_EVERY_SECONDS = 10
 PHOTO_MARKER = "[photo]"
+LimitKind = Literal["first_day", "daily"]
 _COMPATIBILITY = re.compile(
     r"(compatib|\bmatch(?:ing)?\b|kundli\s*milan|gun[a]?\s*milan|ashtakoot|soulmate|life\s*partner|"
     r"\bmarry\b|\bmarriage\b|\brishta\b|मिलान|मैच|कुंडली\s*मेल|गुण\s*मेल|जीवनसाथी|शादी|विवाह|रिश्ता)",
@@ -35,7 +38,38 @@ _COMPATIBILITY = re.compile(
 
 
 class DailyLimitReached(Exception):
-    pass
+    def __init__(self, allowance: "LocalAllowance | None" = None):
+        self.allowance = allowance
+
+
+@dataclass(frozen=True)
+class LocalAllowance:
+    kind: LimitKind
+    cap: int
+    start: datetime
+    end: datetime
+
+    def remaining(self, db: Session, user: User) -> int:
+        used = db.scalar(select(func.count(ChatUsage.id)).where(
+            ChatUsage.user_id == user.id, ChatUsage.created_at >= self.start, ChatUsage.created_at < self.end)) or 0
+        return max(0, self.cap - used)
+
+    def retry_after_seconds(self, now: datetime) -> int:
+        return max(1, math.ceil((self.end - now).total_seconds()))
+
+
+def local_allowance(user: User, now: datetime) -> LocalAllowance | None:
+    settings = get_settings()
+    if (settings.open_start_from is None or user.created_at is None
+            or aware(user.created_at) < aware(settings.open_start_chat_from) or is_premium(user, now)):
+        return None
+    place = user.home_place or primary_profile(user)
+    zone = ZoneInfo(place.timezone if place else "Asia/Kolkata")
+    day = now.astimezone(zone).date()
+    first = day == aware(user.created_at).astimezone(zone).date()
+    start = datetime.combine(day, time.min, zone).astimezone(timezone.utc)
+    end = datetime.combine(day + timedelta(days=1), time.min, zone).astimezone(timezone.utc)
+    return LocalAllowance("first_day" if first else "daily", 3 if first else 1, start, end)
 
 
 def messages_today(db: Session, user: User, now: datetime | None = None, topic: bool = False) -> int:
@@ -50,15 +84,25 @@ def _limit_for(user: User, topic: bool) -> int:
     return chat_topic_limit(user) if topic else chat_limit(user)
 
 
-def remaining_for(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> int:
+def usage_status(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None
+                 ) -> tuple[int, int | None, LimitKind | None]:
+    now = utcnow()
+    if allowance := local_allowance(user, now):
+        remaining = allowance.remaining(db, user)
+        return (remaining, None, None) if remaining else (0, allowance.retry_after_seconds(now), allowance.kind)
     topic = screen is not None or bool(conv.topic)
-    return max(0, _limit_for(user, topic) - messages_today(db, user, topic=topic))
+    cap = _limit_for(user, topic)
+    remaining = max(0, cap - messages_today(db, user, topic=topic))
+    return remaining, None if remaining else _rolling_retry(db, user, cap, topic), None
 
 
 def retry_after_seconds(db: Session, user: User, conv: ChatConversation, *, screen: str | None = None) -> int:
-    """When usage will fall below the cap, even if it is currently over it after a plan change."""
     topic = screen is not None or bool(conv.topic)
-    cap = _limit_for(user, topic)
+    return _rolling_retry(db, user, _limit_for(user, topic), topic)
+
+
+def _rolling_retry(db: Session, user: User, cap: int, topic: bool) -> int:
+    """When rolling usage falls below the cap, even if a plan change put it over."""
     if cap <= 0:
         return int(USAGE_WINDOW.total_seconds())
     usage = db.scalar(select(ChatUsage.created_at).where(ChatUsage.user_id == user.id, ChatUsage.topic == topic)
@@ -86,6 +130,7 @@ class _Prep:
     today: date | None = None
     said: list[str] = field(default_factory=list)
     money: bool = False  # about a big money decision: the answer is checked before any of it is shown
+    usage_at: datetime | None = None
 
 
 @dataclass
@@ -143,11 +188,25 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     s = get_settings()
     crisis = is_crisis(text)
     topic = screen is not None or bool(conv.topic)
+    now = utcnow()
     # The daily cap protects cost; it must never stand between a person in distress and the helpline answer.
-    if not crisis and not free and messages_today(db, user, topic=topic) >= _limit_for(user, topic):
-        raise DailyLimitReached
+    usage_at = None
+    if not crisis and not free:
+        allowance = local_allowance(user, now)
+        if allowance is not None:
+            # Serialize metered sends across entry points until the turn commits its usage.
+            if not dhruv.lock_account(db, user.id):
+                raise LlmError("no account")
+            now = utcnow()
+            allowance = local_allowance(user, now)
+        if allowance is not None:
+            if allowance.remaining(db, user) == 0:
+                raise DailyLimitReached(allowance)
+            usage_at = now
+        elif messages_today(db, user, topic=topic) >= _limit_for(user, topic):
+            raise DailyLimitReached
     if crisis:
-        return _Prep(True, topic)
+        return _Prep(True, topic, usage_at=now if local_allowance(user, now) else None)
     if client is None:
         raise LlmError("not configured")
     profile = db.get(BirthProfile, conv.profile_id) if conv.profile_id else None
@@ -177,7 +236,7 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     if wants_compatibility(text) and not has_usable_match(user, profile):
         action = {"type": "open_match"}
     prep = _Prep(False, topic, system, history + [Turn("user", text, image=image, image_mime=image_mime)], action,
-                 money=money)
+                 money=money, usage_at=usage_at)
     # Only in Dhruv's own chat: that is where he would ask. Not for someone who wants him to start nothing.
     prefs = user.notification_prefs
     if followups.enabled() and conv.kind == DHRUV and (prefs is None or prefs.dhruv_frequency != "off"):
@@ -238,7 +297,7 @@ def _store(db: Session, conv: ChatConversation, text: str, lang: str, reply: str
     now = datetime.now(timezone.utc)
     conv.messages.append(ChatMessage(role="user", text=text, lang=lang, source="user", created_at=now))
     if free.claim is None:
-        db.add(ChatUsage(user_id=conv.user_id, created_at=now, topic=prep.topic))
+        db.add(ChatUsage(user_id=conv.user_id, created_at=prep.usage_at or now, topic=prep.topic))
     if conv.kind == DHRUV:
         dhruv.mark_seen(db, conv.user_id, now)
         # A send that found the free reply taken leaves it alone: the one that took it may still fail and give it back.

@@ -93,8 +93,9 @@ def test_disabling_rollout_restores_free_preview_even_after_an_offer(db, monkeyp
     assert push.body == "Your week is ready. Tap to see which days suit you."
 
 
-def test_abandon_is_next_local_day_and_written_to_inbox_once(db, live_offers):
-    u = mk(db, profile=False)
+@pytest.mark.parametrize("lang", ["en", "hi"])
+def test_abandon_is_next_local_day_and_written_to_inbox_once(db, live_offers, lang):
+    u = mk(db, profile=False, language=lang)
     u.paywall_seen_at = at(5, 23, 50)
     db.commit()
     s = FakeSender()
@@ -106,7 +107,10 @@ def test_abandon_is_next_local_day_and_written_to_inbox_once(db, live_offers):
     assert run(db, s, at(6, 19, 5)).sent == 0
     push = s.calls[0][1]
     assert push.data == {"type": "offer_abandon", "campaign": "offer_abandon", "click_action": "premium"}
-    assert "trial" not in push.body
+    assert push.body == {
+        "en": "Explore what’s included with AstroDaily Premium.",
+        "hi": "देखें कि AstroDaily प्रीमियम में क्या मिलता है।",
+    }[lang]
     inbox = db.scalars(select(InboxMessage)).one()
     assert (inbox.body, inbox.click_action) == (push.body, "premium")
 
