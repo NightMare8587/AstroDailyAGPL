@@ -135,6 +135,13 @@ class ForYouOut(BaseModel):
     names: str                  # the traditional names of the two checks
 
 
+class TomorrowOut(BaseModel):
+    """Tomorrow's times, sent with today's card so the app can move on when today's good times are over."""
+    date: date_type
+    rahu_kaal: TimeWindowOut
+    best: WindowOut | None = None   # tomorrow's first good time, in the request's language; never for a locked account
+
+
 class HoroscopeOut(BaseModel):
     date: date_type
     subject: SubjectOut
@@ -161,6 +168,8 @@ class HoroscopeOut(BaseModel):
     scoring_version: str
     daily_cards: list[DailyCardOut] = []   # in the order they are shown
     for_you: ForYouOut | None = None   # the person's own card only, and only when the birth star is known
+    times_over: bool = False   # today's card only: today's last good time has ended
+    tomorrow: TomorrowOut | None = None   # today's card only
 
 
 class WidgetOut(BaseModel):
@@ -217,11 +226,25 @@ def _response(core: dict[str, Any], loc: service.DayLocation, subject: SubjectOu
     rahu = next((w for w in core["windows"]["avoid"] if w["label"] == "Rahu Kaal"), None)
     card, in_lang = localize(service.with_location(core, loc), content_catalog.get_catalog(db), lang,
                              f"{seed}:{core['date']}")
+    extra = service.next_day_times(core["date"], loc.latitude, loc.longitude, loc.timezone)
     return HoroscopeOut(
-        **card, daily_cards=service.daily_cards(core["date"], loc.latitude, loc.longitude, loc.timezone, subject.rashi), subject=subject, requested_language=lang, text_language=lang if in_lang else "en",
+        **card, times_over=bool(extra and extra["over"]), tomorrow=_tomorrow(extra, lang),
+        daily_cards=service.daily_cards(core["date"], loc.latitude, loc.longitude, loc.timezone, subject.rashi), subject=subject, requested_language=lang, text_language=lang if in_lang else "en",
         translated=in_lang, disclaimer=Named(**DISCLAIMER_NAMED),
         rahu_kaal=TimeWindowOut(start=rahu["start"], end=rahu["end"]) if rahu else None,
     )
+
+
+def _tomorrow(extra: dict[str, Any] | None, lang: Lang) -> TomorrowOut | None:
+    if extra is None:
+        return None
+    best = None
+    if (w := extra["first"]) is not None:
+        hi = lang == "hi"
+        best = WindowOut(label=w.label_hi if hi and w.label_hi else w.label, start=w.start, end=w.end,
+                         reason=w.reason_hi if hi and w.reason_hi else w.reason)
+    return TomorrowOut(date=extra["date"], best=best,
+                       rahu_kaal=TimeWindowOut(start=extra["rahu"][0], end=extra["rahu"][1]))
 
 
 DISCLAIMER_NAMED = {"en": DISCLAIMER["en"], "hi": DISCLAIMER["hi"]}
@@ -293,6 +316,8 @@ def _personal(p: BirthProfile, user: User, db: Session, date: date_type | None, 
     card.for_you = ForYouOut(**line) if line else None
     if not premium and get_settings().daily_horoscope_requires_premium:
         card.windows, card.windows_locked = WindowsOut(best=[], avoid=[]), True
+        if card.tomorrow is not None:
+            card.tomorrow.best = None  # Rahu Kaal is free; the good time is not
         card.daily_cards = [c for c in card.daily_cards if c.kind != "good_time"]  # it is one of the times
     return card
 

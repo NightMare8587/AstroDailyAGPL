@@ -182,6 +182,24 @@ def test_quota_ignores_topic_and_main_usage_that_never_filled_the_window(db, mon
     assert run(db, FakeSender(), at(5, 12, 5)).sent == 0
 
 
+@pytest.mark.parametrize("language,body", [
+    ("en", "With Premium, ask Dhruv as much as you like."),
+    ("hi", "प्रीमियम के साथ ध्रुव से जितना चाहें, उतना पूछें।"),
+])
+def test_quota_offer_words_and_only_for_free_accounts(db, monkeypatch, language, body, live_offers):
+    monkeypatch.setenv("CHAT_FREE_DAILY_MESSAGE_LIMIT", "1")
+    get_settings.cache_clear()
+    free = mk(db, language=language)
+    paying = mk(db, sub="paying", device="paying-device")
+    subscription(db, paying, datetime.now(timezone.utc) + timedelta(days=3650), created=at(1, 12))
+    usage(db, free, at(4, 12))
+    usage(db, paying, at(4, 12))
+    db.commit()
+    s = FakeSender()
+    assert run(db, s, at(5, 12, 5)).sent == 1
+    assert s.calls[0][1].body == body and s.calls[0][1].data["campaign"] == "offer_quota"
+
+
 def test_trial_flag_and_subscription_history(db, monkeypatch, live_offers):
     u = mk(db, language="hi")
     u.created_at = at(3, 22)

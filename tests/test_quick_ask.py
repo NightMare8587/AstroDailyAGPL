@@ -107,7 +107,7 @@ def test_quick_ask_continues_the_latest_ongoing_chat(ready):
         assert api.get(f"/v1/chat/conversations/{cid}", headers=h).json()["messages"] == []
 
 
-@pytest.mark.parametrize("premium, cap", [(False, 5), (True, 30)])
+@pytest.mark.parametrize("premium, cap", [(False, 5)])  # Premium has no daily cap: test_premium_chat.py
 def test_daily_cap_shares_usage_and_reports_rolling_retry(ready, fake_store, monkeypatch, premium, cap):
     api, h = ready
     monkeypatch.setenv("CHAT_FREE_DAILY_MESSAGE_LIMIT", "5")

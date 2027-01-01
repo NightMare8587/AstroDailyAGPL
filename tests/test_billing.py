@@ -185,14 +185,15 @@ def test_deleting_the_account_removes_subscriptions(api, fake_store):
 
 # ---------------------------------------------------------------- what free accounts get
 
-def test_chat_limit_is_5_for_free_and_30_for_premium(api, fake_store, paywall):
+def test_chat_limit_is_5_for_free_and_none_for_premium(api, fake_store, paywall):
     h = login(api)
     with api.session_factory() as db:
         user = db.query(User).one()
         assert service.chat_limit(user) == 5
     buy(api, h)
     with api.session_factory() as db:
-        assert service.chat_limit(db.query(User).one()) == 30
+        user = db.query(User).one()
+        assert service.chat_limit(user) is None and service.chat_topic_limit(user) is None
 
 
 def test_free_account_sees_today_and_tomorrow_but_not_the_days_after(api, paywall):
@@ -307,9 +308,10 @@ def test_a_free_account_reads_one_planet_card_and_sees_the_others_locked(api, fa
         assert r.status_code == 200
         cards = {c["area"]: c for c in r.json()["cards"]}
         assert len(cards) == 5
-        assert cards["relationships"]["locked"] is False and cards["relationships"]["message"]
+        assert cards["career"]["locked"] is False and cards["career"]["message"] and cards["career"]["planet"] == "Saturn"
+        assert cards["relationships"]["locked"] is True  # Love is locked on Today, and here too
         for area, c in cards.items():
-            if area != "relationships":
+            if area != "career":
                 assert c["locked"] is True and c["message"] == "" and c["headline"] == "" and c["meaning"] is None
                 assert c["planet"] and c["sign"]["number"] and c["score"] == 0
         buy(api, h)
@@ -408,4 +410,4 @@ def test_free_chat_stops_at_the_free_limit_and_premium_goes_on(api, fake_store, 
     assert left == [4, 3, 2, 1, 0]
     assert say(api, h, cid).status_code == 429
     buy(api, h)
-    assert say(api, h, cid).json()["remaining_today"] == 24  # 30 for premium, 6 used
+    assert say(api, h, cid).json()["remaining_today"] == 999  # no daily limit for premium; still a number for old apps

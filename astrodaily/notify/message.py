@@ -49,11 +49,12 @@ _PLANET_BODY = {
 }
 
 
-def planet_push(card: dict[str, Any], lang: str) -> Push | None:
+def planet_push(card: dict[str, Any], lang: str, *, only: str | None = None) -> Push | None:
     """"See how Saturn affects you today": the area of the day with the highest score, the planet behind it, and a tap
     that opens that planet's card. None when the card has no areas (the caller then sends the plain daily message).
-    Ties are shared out over the days, so the same planet does not come up every morning."""
-    scored = {a["key"]: a for a in card.get("areas", []) if a.get("key") in AREA_PLANET}
+    Ties are shared out over the days, so the same planet does not come up every morning. ``only`` names the one area to
+    speak of: a free account's message is about the card it can read."""
+    scored = {a["key"]: a for a in card.get("areas", []) if a.get("key") in AREA_PLANET and only in (None, a.get("key"))}
     if not scored:
         return None
     order = [k for k in AREA_PLANET if k in scored]

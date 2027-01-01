@@ -5,9 +5,9 @@
 |---|---|
 | Chart, planets, yogas | Good time and go-easy time windows |
 | Today's and tomorrow's score, area bars, suggestions | The whole written horoscope paragraph and the other four planet cards |
-| The opening (two sentences) of the written horoscope; one planet card (Venus, relationships) in full | |
+| The opening (two sentences) of the written horoscope; one planet card (Saturn, career) in full | |
 | Calendar: past days, today and tomorrow | Calendar days after tomorrow |
-| Chat: either the legacy rolling limits or the build 26 local-day allowance below | Chat: 30 messages, and 30 more in chats opened from a screen |
+| Chat: either the legacy rolling limits or the build 26 local-day allowance below | Chat: no daily limit (rate limits against bots only, docs/chat.md) |
 | | Muhurta: the best days and times for a task (`402 premium_required` for a free account) |
 
 The fake store uses `PLAN_MONTHLY_PRICE_INR` (49), `PLAN_YEARLY_PRICE_INR` (399) and `PLAN_TRIAL_DAYS` (7) by default.
@@ -16,7 +16,7 @@ they change without a release. Not gated yet: the love reading (a partner's char
 The paid parts are enforced on the server: a free account gets `402 premium_required` for a day after tomorrow; the card,
 widget and daily push leave the time windows out (the app shows nothing in their place on Today). The written horoscope
 (`GET /v1/me/horoscope/text`) comes back with `locked: true` and only its first two sentences; the planet cards
-(`GET /v1/me/horoscope/planets`) come back with every card but only `relationships` has its words and score, the others are
+(`GET /v1/me/horoscope/planets`) come back with every card but only `career` has its words and score, the others are
 `locked: true` with empty text. The rest is never sent. The model still writes the full text and all five cards for a free
 account (one call each per day, saved), which is what a preview costs. The widget endpoints still need Premium for both.
 The month view
@@ -126,7 +126,7 @@ running subscription are never locked. Empty it to unlock everybody at once.
 - With open start enabled, free accounts created from `OPEN_START_CHAT_FROM=2026-12-29T14:52:18Z` get three Dhruv
   messages on the account's first local calendar day and one each day after that. Main, topic and quick ask share
   the allowance. It resets at midnight in the home city's time zone, falling back to the primary birth profile and
-  then India time. Dhruv's one free reply and the rolling Premium allowances still apply. A quota response includes
+  then India time. Dhruv's one free reply still applies; Premium has no daily limit. A quota response includes
   `limit_kind` (`first_day` or `daily`) and `retry_after_seconds`.
 - The Today card includes `rahu_kaal` as `{start, end}` in the time-window format, or null when unavailable.
   A free card's Best time and avoid lists remain locked.

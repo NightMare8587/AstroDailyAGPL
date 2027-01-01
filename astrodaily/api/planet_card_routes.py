@@ -62,7 +62,7 @@ class PlanetCardsOut(BaseModel):
     disclaimer: dict[str, str]
 
 
-FREE_CARD_AREA = "relationships"  # the one card a free account can read in full (Venus)
+FREE_CARD_AREA = "career"  # the one card a free account can read in full (Saturn): an area that is open on Today too
 
 
 def cards_for(user: User, db: Session, client: LlmClient | None, date: date_type | None, lang: str,

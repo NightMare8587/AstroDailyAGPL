@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .. import ratelimit
 from ..billing.service import aware, chat_limit, chat_topic_limit, is_premium
 from ..config import get_settings
 from ..horoscope.service import today_in
@@ -30,6 +31,9 @@ log = logging.getLogger("astrodaily.chat")
 USAGE_WINDOW = timedelta(hours=24)
 WAIT_EVERY_SECONDS = 10
 PHOTO_MARKER = "[photo]"
+# remaining_today where there is no daily limit. Every app version reads a number there, and shows it only when small
+# (builds up to 16 show it always).
+NO_DAILY_LIMIT = 999
 LimitKind = Literal["first_day", "daily"]
 _COMPATIBILITY = re.compile(
     r"(compatib|\bmatch(?:ing)?\b|kundli\s*milan|gun[a]?\s*milan|ashtakoot|soulmate|life\s*partner|"
@@ -80,7 +84,7 @@ def messages_today(db: Session, user: User, now: datetime | None = None, topic: 
                                                               ChatUsage.topic == topic)) or 0
 
 
-def _limit_for(user: User, topic: bool) -> int:
+def _limit_for(user: User, topic: bool) -> int | None:
     return chat_topic_limit(user) if topic else chat_limit(user)
 
 
@@ -92,6 +96,8 @@ def usage_status(db: Session, user: User, conv: ChatConversation, *, screen: str
         return (remaining, None, None) if remaining else (0, allowance.retry_after_seconds(now), allowance.kind)
     topic = screen is not None or bool(conv.topic)
     cap = _limit_for(user, topic)
+    if cap is None:
+        return NO_DAILY_LIMIT, None, None
     remaining = max(0, cap - messages_today(db, user, topic=topic))
     return remaining, None if remaining else _rolling_retry(db, user, cap, topic), None
 
@@ -191,6 +197,9 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     now = utcnow()
     # The daily cap protects cost; it must never stand between a person in distress and the helpline answer.
     usage_at = None
+    if not crisis and is_premium(user, now):
+        ratelimit.hit("dhruv_minute", str(user.id), s.chat_premium_per_minute, 60)
+        ratelimit.hit("dhruv_hour", str(user.id), s.chat_premium_per_hour, 3600)
     if not crisis and not free:
         allowance = local_allowance(user, now)
         if allowance is not None:
@@ -203,7 +212,7 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
             if allowance.remaining(db, user) == 0:
                 raise DailyLimitReached(allowance)
             usage_at = now
-        elif messages_today(db, user, topic=topic) >= _limit_for(user, topic):
+        elif (cap := _limit_for(user, topic)) is not None and messages_today(db, user, topic=topic) >= cap:
             raise DailyLimitReached
     if crisis:
         return _Prep(True, topic, usage_at=now if local_allowance(user, now) else None)

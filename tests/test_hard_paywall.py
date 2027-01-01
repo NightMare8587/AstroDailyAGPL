@@ -1,4 +1,5 @@
 """The hard paywall for new accounts: who it holds, the one free answer, and that no date leaks before paying."""
+import json
 import re
 from datetime import date, datetime, time, timedelta, timezone
 
@@ -164,7 +165,13 @@ def test_no_date_is_sent_while_locked_and_real_ones_after_buying(api, h, body):
     r = api.post(PATH, headers=h, json=body)
     assert r.status_code == 200, r.text
     assert r.json()["answer"]["when"] is None and "window" not in r.text and "groups" not in r.text
-    locked_text = r.text
+    # Everything in the locked response, except the two dates that are not a result: when the person asked, and the
+    # date they typed themselves. Today can be one of the good dates, so the timestamp would otherwise match it.
+    locked = r.json()
+    assert locked["answer"].pop("created_at")
+    if "date" in body:
+        assert locked["answer"].pop("date") == body["date"]
+    locked_text = json.dumps(locked, ensure_ascii=False)
 
     assert buy(api, h, token="fake:monthly:trial:t1111111").status_code == 200
     assert me(api, h) == (True, False)

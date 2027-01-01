@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..billing import paywall
+from ..api.planet_card_routes import FREE_CARD_AREA
 from ..billing.service import is_premium
 from ..chat import dhruv, followups
 from ..config import get_settings
@@ -293,8 +294,9 @@ def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None
                                f"profile:{profile.id}:{day}")
             # With a full chart, the morning message is "see how <planet> affects you today" (it opens that planet's
             # card, which needs the chart); without one, or if the card has no areas, the plain daily message.
-            return (planet_push(card, user.language) if profile.exact else None) or daily_push(
-                card, user.language, now=local_now, with_window=is_premium(user) or not get_settings().daily_horoscope_requires_premium)
+            full = is_premium(user) or not get_settings().daily_horoscope_requires_premium
+            planet = planet_push(card, user.language, only=None if full else FREE_CARD_AREA) if profile.exact else None
+            return planet or daily_push(card, user.language, now=local_now, with_window=full)
 
         deliver_reminder(db, sender, out, user, profile, devices, KIND, local_now, build,
                          legacy_due=due_local_date(user, prefs, profile, now, max_late) is not None,

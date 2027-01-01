@@ -33,16 +33,14 @@ def is_premium(user: User | None, now: datetime | None = None) -> bool:
     return user is not None and (current(user, now) is not None or listed_until(user, now) is not None)
 
 
-def chat_limit(user: User) -> int:
-    """User messages allowed per rolling 24 hours: more for paying users."""
-    s = get_settings()
-    return s.chat_daily_message_limit if is_premium(user) else s.chat_free_daily_message_limit
+def chat_limit(user: User) -> int | None:
+    """User messages allowed per rolling 24 hours. None for paying users: no daily limit."""
+    return None if is_premium(user) else get_settings().chat_free_daily_message_limit
 
 
-def chat_topic_limit(user: User) -> int:
-    """Messages allowed per rolling 24 hours in chats opened from a screen: a separate allowance."""
-    s = get_settings()
-    return s.chat_topic_message_limit if is_premium(user) else s.chat_free_topic_message_limit
+def chat_topic_limit(user: User) -> int | None:
+    """The same for chats opened from a screen, which have a separate free allowance."""
+    return None if is_premium(user) else get_settings().chat_free_topic_message_limit
 
 
 class TokenBelongsToSomeoneElse(Exception):

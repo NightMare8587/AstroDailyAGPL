@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy import func, select
 
+from astrodaily.config import get_settings
 from astrodaily.content import catalog as cat
 from astrodaily.models import (BirthProfile, DeviceToken, NotificationLog, NotificationPrefs, Place, User)
 from astrodaily.notify import dispatch
@@ -298,7 +299,7 @@ def test_one_broken_user_does_not_stop_the_run(db, monkeypatch):
         n["i"] += 1
         if n["i"] == 1:
             raise RuntimeError("bad card")
-        return real(card, lang)
+        return real(card, lang, **kw)
 
     monkeypatch.setattr(dispatch, "planet_push", flaky)
     s = FakeSender()
@@ -531,3 +532,30 @@ def test_the_morning_message_is_the_planet_one_with_a_birth_time_and_the_plain_o
     by_token = {t: p for t, p in s.calls}
     assert by_token[TOKEN_A].data["click_action"].startswith("planet:")
     assert by_token[TOKEN_B].title == "Your day ahead" and "click_action" not in by_token[TOKEN_B].data
+
+
+def test_a_free_accounts_planet_message_is_about_the_career_card_it_can_read():
+    c = {"date": date(2025, 11, 5), "score": 4,
+         "areas": areas(career=2, money=3, relationships=5, health=3, mind=4)}
+    free = planet_push(c, "en", only="career")
+    assert free.data["click_action"] == "planet:career" and "Saturn" in free.title
+    assert "Venus" not in free.title + free.body and "2 out of 5" in free.body
+    assert planet_push(c, "en").data["click_action"] == "planet:relationships"  # Premium and trial: the strongest area
+
+
+@pytest.mark.parametrize("paid", [False, True])
+def test_the_morning_run_follows_the_subscription(db, monkeypatch, paid):
+    monkeypatch.setenv("DAILY_HOROSCOPE_REQUIRES_PREMIUM", "true")
+    get_settings.cache_clear()
+    monkeypatch.setattr(dispatch, "is_premium", lambda *a, **kw: paid)
+    asked = []
+    real = dispatch.planet_push
+
+    def spy(card, lang, only=None):
+        asked.append(only)
+        return real(card, lang, only=only)
+
+    monkeypatch.setattr(dispatch, "planet_push", spy)
+    mk(db)
+    assert run(db, FakeSender(), at(7, 35)).sent == 1
+    assert asked == [None if paid else "career"]

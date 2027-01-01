@@ -20,7 +20,7 @@ Status: draft v0.1 (2026-11-27). Decisions are marked **Decided** or **Open**.
 3. **Cache aggressively.** The panchang depends on date and place only, so it is computed once
    per day per location grid cell and shared by all users. Widgets and notifications read cache.
 4. **Keep cost near zero for the free path.** The daily feed is rule and template based. LLM
-   spend happens only in 1-to-1 chat and has a daily limit.
+   spend happens only in 1-to-1 chat; free accounts have a daily limit, Premium has rate limits only.
 5. **Keep the licence boundary clean.** Open calculation code and private content stay in
    separate repositories (section 8).
 

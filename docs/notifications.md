@@ -63,7 +63,8 @@ With a birth time, the daily message names the area of the day with the highest 
 "See how Saturn affects you today" / "Your career score today is 4 out of 5, led by Saturn (patience and hard work). Tap to see why."
 Ties are shared out over the days so the same planet does not come up every morning. A tap opens that planet's card in
 the app (`click_action` `planet:<area>`). Without a birth time (the cards need it) the plain "Your day ahead" message
-is sent. A free account can read only the Relationships card in full; a tap on another planet's card shows the lock.
+is sent. A free account can read only the Career card in full, so its message is always about Career; a tap on another
+planet's card shows the lock.
 
 ## Planet change alerts (`notify/transit.py`)
 Sent at 09:00 local time on the day of the event, once per event (`notification_log.kind` is `tr:<planet>:<in|rx|dr>`),

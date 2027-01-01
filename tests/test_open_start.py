@@ -115,8 +115,8 @@ def test_premium_states_apply_to_both_new_flags_and_chat_allowance(api, monkeypa
         assert (chat.local_allowance(user, datetime.now(UTC)) is None) is premium
     if premium:
         use_llm(FakeLlm())
-        assert say(api, headers, convo(api, headers)).json()["remaining_today"] == 29
-        assert say(api, headers, convo(api, headers, topic="today")).json()["remaining_today"] == 29
+        assert say(api, headers, convo(api, headers)).json()["remaining_today"] == 999
+        assert say(api, headers, convo(api, headers, topic="today")).json()["remaining_today"] == 999
 
 
 def test_early_paywall_switch_and_seen_across_phones(api, monkeypatch):

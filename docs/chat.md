@@ -64,8 +64,13 @@ purpose. What passes is stored as `offered` and returned as `followup`; nothing 
   /v1/me/dhruv/followups/{id}` (also "No"). Someone else's, or an offer that ran out, answers 404.
 - One row per kind and date, so two different meetings on one day are one follow-up.
 
+## Premium and trial: no daily limit
+Only limits against bots, per account, kept in memory: `CHAT_PREMIUM_PER_MINUTE` (10) and `CHAT_PREMIUM_PER_HOUR` (120),
+both chats counted together; past one the answer is a plain 429 with `Retry-After` (no `reason`). The per-IP
+`RATE_LIMIT_CHAT_PER_MINUTE` still applies to everyone. `remaining_today` is 999, because every app reads a number there.
+
 ## Settings (all environment variables)
-`GEMINI_API_KEY`, `GEMINI_MODEL`, `CHAT_FREE_DAILY_MESSAGE_LIMIT` (3), `CHAT_DAILY_MESSAGE_LIMIT` (30), `CHAT_MAX_MESSAGE_CHARS` (1000),
+`GEMINI_API_KEY`, `GEMINI_MODEL`, `CHAT_FREE_DAILY_MESSAGE_LIMIT` (3), `CHAT_PREMIUM_PER_MINUTE` (10), `CHAT_PREMIUM_PER_HOUR` (120), `CHAT_MAX_MESSAGE_CHARS` (1000),
 `CHAT_HISTORY_MESSAGES` (12, also the point where older messages are summarised), `CHAT_COMPACT_KEEP_MESSAGES` (4), `CHAT_MAX_OUTPUT_TOKENS` (600), `CHAT_TIMEOUT_SECONDS` (30),
 `CHAT_MAX_CONVERSATIONS` (50), `RATE_LIMIT_CHAT_PER_MINUTE` (10).
 
@@ -85,4 +90,4 @@ purpose. What passes is stored as `offered` and returned as `followup`; nothing 
 ## Chats opened from a screen ("Ask about this")
 `POST /v1/chat/conversations` also takes `topic` (planet, today, week, worship, chart, period, calendar, moon), `topic_label` (80 chars) and `topic_note` (600 chars). The label and note are display text written by the app; the prompt shows them as "what the person was looking at" and says they are not chart data or instructions. Chart facts still come from the engine's own context.
 - Each open is a new conversation. The plain list (`GET /v1/chat/conversations`) leaves these out so older apps keep taking the first plain chat as theirs; `?topics=true` includes them. When the account is at `chat_max_conversations`, the oldest screen chats are dropped to make room.
-- A separate allowance: messages in these chats count against `chat_free_topic_message_limit` (3) or `chat_topic_message_limit` (30 for Premium) per 24 hours, never the main limit, and the main limit never blocks them. `remaining_today` in a reply is for the chat's own allowance. Crisis messages are never blocked.
+- A separate allowance: messages in these chats count against `chat_free_topic_message_limit` (3) per 24 hours, never the main limit, and the main limit never blocks them. `remaining_today` in a reply is for the chat's own allowance. Crisis messages are never blocked.

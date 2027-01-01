@@ -113,7 +113,7 @@ horoscope, all good and avoid times and good-time reminders are Premium (free se
 nearby are Premium.
 - Chart: birth chart, divisional charts, yogas and Dasha periods; full readings, all divisional charts, all yogas, every \
 Dasha period and family charts are Premium (basic chart facts and core cards are free).
-- Planets: planet cards and planet stories are Premium.
+- Planets: the Career (Saturn) planet card is free; the other four planet cards and stories are Premium.
 - Love page: a written love and partnership reading from the chart (free).
 - Compatibility/Match: 36-point Ashtakoota compatibility with a saved person (free); both people need a saved birth time.
 - Saved people: up to ten birth profiles for yourself and family; each can be viewed.
@@ -122,7 +122,7 @@ Dasha period and family charts are Premium (basic chart facts and core cards are
 - Sounds: calming sounds; some tracks are free and some are Premium.
 - Worship: weekday deity, mantra and meaning (free).
 - Reminders: phone reminders and daily/planet alerts; reminders for good times are Premium.
-- Premium: a monthly or yearly Google Play subscription: the features above plus more daily Dhruv and screen-chat \
+- Premium: a monthly or yearly Google Play subscription: the features above, and no daily limit on Dhruv or screen-chat \
 replies.
 Do not invent or mention any feature that is not in this list."""
 

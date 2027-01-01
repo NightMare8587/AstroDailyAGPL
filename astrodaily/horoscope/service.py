@@ -7,7 +7,7 @@ gain. Revisit when generated text (slow, costly) exists.
 """
 import logging
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -50,6 +50,29 @@ def day_facts(day: date, lat: float, lon: float, tz: str) -> dict[str, Any]:
     panchang = _panchang(day, lat, lon, tz)
     good = [(w.start, w.end) for w in day_best_windows(panchang)]
     return daily_rules.day_facts(panchang, lat, lon, good)
+
+
+def next_day_times(day: date, lat: float, lon: float, tz: str) -> dict[str, Any] | None:
+    """For today's card only: whether today's last good time has ended, and tomorrow's Rahu Kaal and first good time.
+    None for any other date, or where there is no sunrise. They depend on the city alone, not on the person."""
+    now = datetime.now(ZoneInfo(tz))
+    if day != now.date():
+        return None
+    try:
+        today = day_best_windows(_panchang(day, lat, lon, tz))
+        after = _panchang(day + timedelta(days=1), lat, lon, tz)
+        if after["sunrise"] is None:
+            return None
+        rahu = after["rahu_kaal"]
+        return {
+            "over": all(w.end <= now for w in today),
+            "date": day + timedelta(days=1),
+            "rahu": (rahu.start, min(rahu.end, after["sunset"])),
+            "first": min(day_best_windows(after), key=lambda w: w.start, default=None),
+        }
+    except Exception:  # an extra: a failure here must not take away today's card
+        log.exception("next day's times failed")
+        return None
 
 
 def daily_cards(day: date, lat: float, lon: float, tz: str, sign: int | None, *,
