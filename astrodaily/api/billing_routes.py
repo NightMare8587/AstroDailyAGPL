@@ -1,5 +1,5 @@
 """Plans, a person's subscription, and buying one."""
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,7 +11,7 @@ from ..billing import razorpay, service
 from ..billing.paywall_video import PaywallVideo, paywall_video
 from ..billing.plans import get_plans
 from ..billing.verify import BillingNotConfigured, InvalidPurchase, StoreUnavailable, get_verifier, utc_now
-from ..config import get_settings
+from ..config import FOREVER, get_settings
 from ..db import get_db
 from ..models import User
 from ..ratelimit import limit
@@ -50,7 +50,13 @@ class PurchaseIn(BaseModel):
 
 def subscription_out(user: User) -> SubscriptionOut:
     sub = service.current(user)
+    free_until = service.listed_until(user)
     provider = get_settings().billing_provider
+    # A purchase that renews is always shown: the date money is taken, and the way to cancel. One that only runs out gives
+    # way to PREMIUM_EMAILS when that lasts longer, or the app would announce an end that is not coming.
+    if free_until and (sub is None or not sub.auto_renewing and service.aware(sub.expires_at) < free_until):
+        until = None if free_until == FOREVER else free_until.astimezone(timezone.utc).replace(microsecond=0)
+        return SubscriptionOut(premium=True, expires_at=until, provider=provider)
     if sub is None:
         return SubscriptionOut(premium=False, provider=provider)
     ends = service.aware(sub.expires_at)

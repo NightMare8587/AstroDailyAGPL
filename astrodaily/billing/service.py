@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import get_settings
 from ..models import Subscription, User
 from .verify import PurchaseInfo, utc_now
 
@@ -20,20 +21,25 @@ def current(user: User, now: datetime | None = None) -> Subscription | None:
     return max(live, key=lambda s: aware(s.expires_at), default=None)
 
 
+def listed_until(user: User, now: datetime | None = None) -> datetime | None:
+    """Free Premium from PREMIUM_EMAILS: the last moment of it (FOREVER without a date), None if not listed or over. Not a
+    purchase: nothing about money may rest on it."""
+    until = get_settings().premium_until.get(user.email.lower()) if user.email_verified else None
+    return until if until is not None and (now or utc_now()) <= until else None
+
+
 def is_premium(user: User | None, now: datetime | None = None) -> bool:
-    return user is not None and current(user, now) is not None
+    return user is not None and (current(user, now) is not None or listed_until(user, now) is not None)
 
 
 def chat_limit(user: User) -> int:
     """User messages allowed per rolling 24 hours: more for paying users."""
-    from ..config import get_settings
     s = get_settings()
     return s.chat_daily_message_limit if is_premium(user) else s.chat_free_daily_message_limit
 
 
 def chat_topic_limit(user: User) -> int:
     """Messages allowed per rolling 24 hours in chats opened from a screen: a separate allowance."""
-    from ..config import get_settings
     s = get_settings()
     return s.chat_topic_message_limit if is_premium(user) else s.chat_free_topic_message_limit
 

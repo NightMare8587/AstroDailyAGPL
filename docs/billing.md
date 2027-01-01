@@ -32,10 +32,29 @@ returns later days as `locked: true` (score 0, tithi and festivals still shown, 
 - `POST /v1/me/subscription/fake/cancel` and `/fake/expire`: test store only (404 otherwise).
 
 ## Who is premium
-Anyone with a subscription row that is not revoked and has not expired (`billing/service.py`). The expiry date is the
+Anyone with a subscription row that is not revoked and has not expired, and anyone in `PREMIUM_EMAILS` (below), both in
+`billing/service.py`. The expiry date is the
 server's: the app only reads it. Cancelling in the store sets `auto_renewing` false and access runs to `expires_at`;
 a refund sets `revoked_at` and ends access at once. A written horoscope saved during a subscription is hidden again
 once it ends.
+
+## Free Premium by e-mail (`PREMIUM_EMAILS`; empty = off)
+    PREMIUM_EMAILS=friend@example.com, tester@example.com:2027-03-31
+- **Which e-mail:** the Google address the person signs in with (verified). Capitals and spaces around it do not matter.
+  Someone who has not signed up yet gets Premium when they do.
+- **Dates:** without one, Premium lasts until the entry is removed. With `:YYYY-MM-DD` it lasts to the end of that day,
+  India time. Listed twice, the longer one counts.
+- **Separators:** commas, semicolons or new lines.
+- **Quotes** do not matter: straight or curly ones around the value or an entry are ignored.
+- **Mistakes:** a bad entry is skipped and the others work. The log names its position (1 = the first; blanks
+  such as `,,` are not counted), never the text.
+  A date that cannot be read does not become "no end".
+- **Changing it:** saving the variable on Railway restarts the server, which reads it then. To remove someone, delete
+  their entry and save; they see the normal paywall again and have not used up their trial.
+- **What they get:** everything paid, no offers, and no checkout on the server. No database row is written, so it is not a
+  purchase: not in the data export or any count of buyers. `GET /v1/me/subscription` says `premium: true` with no plan and
+  no source. A purchase that renews is still shown as itself, so it can be cancelled.
+- A listed account cannot be used to test the paywall or a purchase.
 
 ## The fake store (`BILLING_PROVIDER=fake`)
 A purchase token `fake:<plan>:<trial|paid>:<anything>` is believed. **Anyone can make one, so the fake store must not

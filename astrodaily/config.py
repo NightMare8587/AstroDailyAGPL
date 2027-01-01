@@ -1,10 +1,10 @@
 """Backend configuration, read from environment variables (see .env.example)."""
 import logging
 import re
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 
-from pydantic import Field, ValidationInfo, field_validator
+from pydantic import Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEV_JWT_SECRET = "dev-only-insecure-secret-change-me-0123456789"
@@ -15,6 +15,27 @@ _log = logging.getLogger(__name__)
 def _whole_number(text: str) -> int | None:
     text = text.strip()
     return int(text) if re.fullmatch(r"[0-9]{1,10}", text) else None
+
+
+FOREVER = datetime.max.replace(tzinfo=timezone.utc)  # a PREMIUM_EMAILS entry without a date
+_INDIA = timezone(timedelta(hours=5, minutes=30))  # no daylight saving, and no time zone data needed to start
+_AROUND = " \t\r\n\xa0\"'“”‘’"  # a pasted value keeps its quotes in Railway's field
+
+
+def _premium_entry(entry: str) -> tuple[str, datetime] | None:
+    """"email" or "email:YYYY-MM-DD" as the address and the last moment it is premium; None if it makes no sense."""
+    email, colon, day = (part.strip(_AROUND) for part in entry.partition(":"))
+    if not re.fullmatch(r'[^\s@"<>]+@[^\s@"<>]+', email):
+        return None
+    if not colon:
+        return email.lower(), FOREVER
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", day):
+        return None
+    try:
+        last_day = date.fromisoformat(day)
+    except ValueError:
+        return None
+    return email.lower(), datetime.combine(last_day, time.max, _INDIA)
 
 
 class Settings(BaseSettings):
@@ -111,6 +132,9 @@ class Settings(BaseSettings):
     plan_monthly_price_inr: int = Field(49, ge=1)
     plan_yearly_price_inr: int = Field(399, ge=1)
     plan_trial_days: int = Field(7, ge=0)
+    # Free Premium by e-mail (PREMIUM_EMAILS, docs/billing.md): "a@example.com, b@example.com:2027-03-31". Empty: off.
+    premium_emails: str = Field("", repr=False)
+    _premium_until: dict[str, datetime] = PrivateAttr(default_factory=dict)
     # What a person without a subscription gets.
     chat_free_daily_message_limit: int = 3    # user messages per rolling 24 hours; paying users get chat_daily_message_limit
     chat_free_topic_message_limit: int = 3    # extra messages per 24 hours for chats opened from a screen ("Ask about this"); they do not use the main allowance
@@ -202,6 +226,24 @@ class Settings(BaseSettings):
             _log.warning("UPDATE_HARD_BUILDS is not a list of build numbers, so it is off")
             return ""
         return text
+
+    # Read once, here. A bad entry is left out on its own, and the log never holds its text: it is someone's address.
+    @model_validator(mode="after")
+    def _read_premium_emails(self) -> "Settings":
+        # Positions count what is written between the separators: blanks, as in "a,,b", are not entries.
+        entries = [e for e in re.split(r"[,;\r\n]", self.premium_emails) if e.strip(_AROUND)]
+        for position, entry in enumerate(entries, 1):
+            read = _premium_entry(entry)
+            if read is None:
+                _log.warning("PREMIUM_EMAILS entry %d is not an e-mail or e-mail:YYYY-MM-DD, so it is skipped", position)
+                continue
+            email, until = read
+            self._premium_until[email] = max(until, self._premium_until.get(email, until))
+        return self
+
+    @property
+    def premium_until(self) -> dict[str, datetime]:
+        return self._premium_until
 
     @property
     def update_hard_build_set(self) -> set[int]:

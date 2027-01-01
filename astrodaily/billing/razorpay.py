@@ -29,7 +29,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..models import RazorpayCheckout, Subscription, User
 from .plans import get_plans
-from .service import aware, is_premium
+from .service import aware, current, is_premium, listed_until
 from .verify import InvalidPurchase, StoreUnavailable, utc_now
 
 log = logging.getLogger("astrodaily.billing")
@@ -44,7 +44,7 @@ REUSE_FOR = timedelta(minutes=5)  # a checkout with less time left than this is 
 
 
 class AlreadyPaid(Exception):
-    """This person has Premium: nothing more may be sold to them."""
+    """This person has Premium, bought or from PREMIUM_EMAILS: nothing more may be sold to them."""
 
 
 class TrialUsed(Exception):
@@ -140,6 +140,8 @@ def _lock(db: Session, user: User) -> None:
 def open_checkout(db: Session, user: User, plan: str, trial: bool, now: datetime, test: bool) -> str:
     """The id of the subscription to pay for: the one already waiting for this person if there is one, else a new one.
     Raises AlreadyPaid when an earlier checkout turns out to have been paid, TrialUsed when a trial is no longer due."""
+    if listed_until(user, now):  # before anything is cancelled: nothing is being bought that could replace it
+        raise AlreadyPaid
     cancel(db, user, now, at_once=True)  # an old mandate that stopped paying must not run beside a new one
     _lock(db, user)
     db.refresh(user)  # a purchase may have been recorded while we waited
@@ -359,7 +361,7 @@ def _confirm(db: Session, user: User, token: str, seen: dict[str, str]) -> None:
     try:
         apply(db, user, entity, utc_now(), test)
     except StoreUnavailable:  # recorded, but a second mandate could not be stopped yet: the webhook tries again
-        if not is_premium(user):
+        if current(user) is None:  # a real purchase only: PREMIUM_EMAILS must not hide a payment that failed
             raise
         log.error("a second Razorpay mandate still stands: %s", subscription_id)
 
