@@ -23,7 +23,7 @@ def test_purna_panchami_reason_describes_completion_in_both_languages():
     assert purna.params["tithi_number"] == 20  # Krishna Panchami, not Purnima
     assert purna.reason == "It is a day of completion (Panchami), good for finishing things and journeys."
     assert signal_reason_hi(purna.id, purna.params) == (
-        "आज पूर्णता का दिन (पंचमी) है। काम पूरा करना और यात्राएँ इस दिन के लिए उपयुक्त हैं।"
+        "आज पूर्णता का दिन (पंचमी) है। आज ये काम अच्छे रहते हैं: काम पूरा करना और यात्राएँ।"
     )
 
 

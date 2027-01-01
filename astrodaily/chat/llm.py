@@ -33,7 +33,7 @@ class LlmResult:
 
 
 class LlmClient(Protocol):
-    def generate(self, system: str, turns: list[Turn]) -> LlmResult: ...
+    def generate(self, system: str, turns: list[Turn], schema: dict | None = None) -> LlmResult: ...
 
 
 class GeminiClient:
@@ -100,8 +100,11 @@ class GeminiClient:
         yield LlmResult(text=text, tokens_in=usage.get("promptTokenCount"),
                         tokens_out=usage.get("candidatesTokenCount"), model=self.model)
 
-    def generate(self, system: str, turns: list[Turn]) -> LlmResult:
+    def generate(self, system: str, turns: list[Turn], schema: dict | None = None) -> LlmResult:
+        """``schema`` (Gemini's responseSchema) makes the answer JSON of that shape."""
         body = self._body(system, turns)
+        if schema is not None:
+            body["generationConfig"].update(responseMimeType="application/json", responseSchema=schema)
         try:  # the key goes in a header, never in the URL, so it cannot end up in logs
             r = self._session.post(GEMINI_URL.format(model=self.model), json=body, timeout=self.timeout,
                                    headers={"x-goog-api-key": self.api_key})

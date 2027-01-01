@@ -19,7 +19,8 @@ from . import dhruv, followups
 from .dhruv import KIND as DHRUV
 from .context import build_context, day_location, has_usable_match, help_countries
 from .llm import LlmClient, LlmError, LlmResult, Turn
-from .prompt import RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
+from .prompt import HINDI_RETRY_NOTE, RETRY_NOTE, SUMMARY_SYSTEM, system_prompt
+from .question import context_options, stiff_hindi, why_line
 from .safety import FALLBACK_REPLY, breaks_tone_rules, crisis_reply, is_crisis
 
 log = logging.getLogger("astrodaily.chat")
@@ -158,7 +159,12 @@ def _prepare(db: Session, user: User, conv: ChatConversation, text: str, lang: s
     include_matches = any(wants_compatibility(t) for t in said) or mentions_saved_person(user, profile, said)
     last = messages[-1] if messages and screen is None else None
     asked = (last.text, last.chips) if last is not None and last.notification_log_id is not None else None
-    system = system_prompt(lang, build_context(user, profile, include_matches=include_matches), conv.summary, screen if screen is not None else _topic(conv),
+    last_answer = messages[-1].text if messages and messages[-1].role == "assistant" else None
+    options = context_options(
+        text, next((t.text for t in reversed(history) if t.role == "user"), None), last_answer,
+        plain_turn=image is None and screen is None and not conv.topic and asked is None)
+    facts = build_context(user, profile, include_matches=include_matches, **options) + why_line(text, last_answer)
+    system = system_prompt(lang, facts, conv.summary, screen if screen is not None else _topic(conv),
                            dhruv=dhruv_client or conv.kind == DHRUV, opening=opening, has_image=image is not None, asked=asked,
                            countries=help_countries(db, user))
     action = None
@@ -180,12 +186,20 @@ def _unsummarised(conv: ChatConversation) -> list[ChatMessage]:
 
 
 def _checked(client: LlmClient, prep: _Prep, result: LlmResult, lang: str) -> tuple[str, str, LlmResult]:
-    """The tone check on a finished answer: one retry with a stern note, then a fixed fallback."""
+    """The checks on a finished answer: one retry with a note. A second answer that still breaks the tone rules becomes a
+    fixed fallback; stiff Hindi alone never blocks an answer."""
     if not result.text:  # nothing but the silent event line: ask once more, without that instruction
         result = client.generate(prep.system, prep.turns)
     if breaks_tone_rules(result.text):
         log.info("model reply broke tone rules; retrying once")
         result = client.generate(prep.system + RETRY_NOTE, prep.turns)
+    elif lang == "hi" and stiff_hindi(result.text, prep.turns[-1].text):
+        try:
+            again = client.generate(prep.system + HINDI_RETRY_NOTE, prep.turns)
+        except LlmError:
+            again = None
+        if again is not None and again.text and not breaks_tone_rules(again.text):
+            result = again
     if breaks_tone_rules(result.text):
         return FALLBACK_REPLY[lang], "fallback", result
     return result.text, "model", result

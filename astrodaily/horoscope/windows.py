@@ -18,17 +18,17 @@ BEST_RANK: dict[str, int] = {
 AVOID_CHOGHADIYA: frozenset[str] = frozenset({"Kaal", "Rog", "Udveg"})
 
 _BEST_REASONS: dict[str, str] = {
-    "Amrit": "A good stretch for important, focused tasks.",
-    "Abhijit Muhurat": "Around midday: supports decisive, constructive work.",
-    "Shubh": "A good stretch for steady progress, planning and working with others.",
-    "Labh": "A good stretch for practical gains, trade and follow-through.",
-    "Char": "A good stretch for errands, routine movement and flexible tasks.",
+    "Amrit": "A good time for important work that needs your full attention.",
+    "Abhijit Muhurat": "Around midday: a good time to decide things and get important work done.",
+    "Shubh": "A good time to make plans, work with others and move things forward.",
+    "Labh": "A good time for buying and selling, money matters and finishing what you started.",
+    "Char": "A good time for errands, getting around and jobs that can change as you go.",
 }
 _AVOID_REASONS: dict[str, str] = {
-    "Rahu Kaal": "An unsettled stretch (Rahu Kaal). Keep to routine work rather than big new starts.",
-    "Kaal": "A slow stretch of the day: better for maintenance than for new commitments.",
-    "Rog": "A low-energy stretch of the day: pace yourself and keep tasks light.",
-    "Udveg": "A restless stretch of the day: choose calm routine over high-stakes decisions.",
+    "Rahu Kaal": "An uncertain time (Rahu Kaal). Stick to everyday work and do not start anything big.",
+    "Kaal": "A slow time of day: look after what is already going rather than promise anything new.",
+    "Rog": "You may have less energy now: take it slowly and keep to light work.",
+    "Udveg": "You may feel restless now: stick to your routine and leave big decisions for later.",
 }
 
 

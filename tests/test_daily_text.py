@@ -15,7 +15,8 @@ class FakeLlm:
     def __init__(self, *replies, error=None):
         self.replies, self.error, self.calls = list(replies) or ["A steady day. Take one thing at a time."], error, []
 
-    def generate(self, system, turns):
+    def generate(self, system, turns, schema=None):
+        self.schemas = [*getattr(self, "schemas", []), schema]
         self.calls.append((system, list(turns)))
         if self.error:
             raise self.error

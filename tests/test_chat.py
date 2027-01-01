@@ -196,7 +196,9 @@ def test_context_has_derived_facts_and_no_personal_details(ready):
         user = db.scalar(select(User))
         p = user.profiles[0]
         ctx = build_context(user, p, date(2025, 11, 5))
-    assert "out of 5 (1 = go easy, 5 = very supportive)" in ctx
+        numbered = build_context(user, p, date(2025, 11, 5), numbers=True)
+    assert "out of 5 (1 = go easy, 5 = very supportive)" in numbered and "out of 5" not in ctx
+    assert "PARTNERSHIP: Planet that shows the partner" in ctx and "Navamsa (D9" in ctx
     for needle in ("Moon sign (rashi)", "birth star (nakshatra)", "ascendant (lagna)", "Vimshottari dasha",
                    "day score", "Suits today", "Panchang:", "2025-11-05", "Delhi", "HOUSES (whole-sign",
                    "house 1 ", "house 7 ", "house 10 ", "lord "):
@@ -290,7 +292,7 @@ def test_compatibility_question_without_a_saved_partner_carries_the_open_match_a
 def test_compatibility_question_with_a_saved_partner_uses_the_match_and_has_no_action(ready):
     api, h = ready
     profile(api, h, label="Riya")
-    llm = use_llm(FakeLlm("As per your chart's estimate, the match is read from the Moon and birth star."))
+    llm = use_llm(FakeLlm("The match is read from the Moon and birth star."))
     cid = convo(api, h)
     r = say(api, h, cid, "What is my compatibility with Riya?")
     assert r.status_code == 200 and "action" not in r.json()  # response_model_exclude_none omits it
@@ -405,7 +407,6 @@ def test_the_prompt_answers_money_and_house_from_the_chart_and_keeps_the_safety_
     text = " ".join(system_prompt("en", "CTX").split())
     assert "money, house or property, career, relationships, study, or travel" in text
     assert "Never say \"I cannot tell\", never refuse, and never stop at \"ask a professional\"" in text
-    assert "As per your chart's estimate..." in text and "आपकी कुंडली के अनुमान के अनुसार..." in text
     assert "Do not predict illness, accidents, loss, death, divorce, or any fixed fate" in text
     assert "do not name a specific investment, stock or bet" in text
     assert "Give no medical or legal advice" in text
@@ -434,9 +435,12 @@ def test_image_rules_are_added_only_when_a_photo_is_attached():
 
 
 def test_daily_and_planet_card_prompts_require_hindi_score_order():
-    from astrodaily.chat.prompt import daily_system_prompt, planet_cards_system_prompt
-    for text in (daily_system_prompt("hi", "CTX"), planet_cards_system_prompt("hi", "CTX")):
-        assert "5 में से 4" in text and "never \"4 out of 5\" or \"out of 5\" in Hindi" in text
+    from astrodaily.chat.prompt import daily_system_prompt, planet_cards_system_prompt, system_prompt
+    assert "never turn them into numbers" in daily_system_prompt("hi", "CTX")  # its context gives scores in words
+    chat = system_prompt("hi", "CTX")
+    assert "5 में से 4" in chat and "never \"4 out of 5\" or \"out of 5\" in Hindi" in chat
+    cards = planet_cards_system_prompt("hi", "CTX")  # the cards give no score at all: the app shows it
+    assert "no scores or numbers" in cards and "5 में से" not in cards
 
 
 def test_the_prompt_keeps_the_astrology_tone_for_astrology_questions_only():
@@ -444,7 +448,7 @@ def test_the_prompt_keeps_the_astrology_tone_for_astrology_questions_only():
     text = " ".join(system_prompt("en", "CTX").split())
     assert "Only when the message is about astrology, their chart, their day, timing, or how to use them" in text
     assert "no day score, no times, no planets or signs, and no suggestion to focus on a task or use a good time" in text
-    assert "Offer a concrete next step only when the person asks what to do" in text
+    assert "small talk, thanks and personal updates get no tips, and neither does a medical, legal or money decision" in text
 
 
 # ---------------------------------------------------------------- access rules

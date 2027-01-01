@@ -178,7 +178,7 @@ def test_the_model_gets_the_planets_and_scores_and_no_personal_details(ready):
     llm = use_llm(FakeLlm(reply()))
     get(api, h)
     system = llm.calls[0][0]
-    for needle in ("PLANET CARDS", "Saturn in", "Jupiter in", "Venus in", "Mars in", "Mercury in", "out of 5", "headline"):
+    for needle in ("PLANET CARDS", "Saturn in", "Jupiter in", "Venus in", "Mars in", "Mercury in", "Area scores:", "headline"):
         assert needle in system or needle.lower() in system.lower(), needle
     for secret in ("SecretLabel", "alice", "example.com", "1990", "10:00", "28.65", "77.23"):
         assert secret not in system, f"{secret!r} leaked to the model"
@@ -192,6 +192,13 @@ def test_it_is_in_the_export_and_goes_with_the_account(ready):
     assert [x["texts"]["career"]["headline"] for x in exp["planet_cards"]] == ["Headline career."]
     assert api.delete("/v1/me", headers=h).status_code == 204
     assert rows(api) == 0
+
+
+def test_the_cards_and_their_retry_ask_for_the_schema(ready):
+    api, h, _ = ready
+    llm = use_llm(FakeLlm("not JSON", reply()))
+    assert get(api, h).status_code == 200
+    assert llm.schemas == [planet_cards.RESPONSE_SCHEMA] * 2
 
 
 def test_parse_texts_rejects_the_wrong_shapes():

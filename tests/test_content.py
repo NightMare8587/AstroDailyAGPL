@@ -205,7 +205,7 @@ def test_hindi_today_sentences_from_the_screenshot_are_hindi():
     assert ok is True
     dos, donts = out["dos"][0]["text"], out["donts"][0]["text"]
     assert "पुनर्वसु" in dos and "चलता नक्षत्र" in dos and "यात्रा" in dos and "वाहन" in dos
-    assert "संयमित गति" in donts and "रोज़ के कामों" in donts
+    assert "जल्दी न करें" in donts and "रोज़ के कामों" in donts
     assert "The Moon" not in dos and "The Moon" not in donts and "moving star" not in dos
 
 

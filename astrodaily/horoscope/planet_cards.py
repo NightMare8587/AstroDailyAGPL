@@ -17,7 +17,7 @@ from ..chat.context import build_context, day_location
 from ..chat.llm import LlmClient, LlmError, Turn
 from ..chat.prompt import PLANET_CARDS_REQUEST, RETRY_NOTE, planet_cards_system_prompt
 from ..chat.safety import breaks_tone_rules
-from ..content import chart_meanings
+from ..content import chart_meanings, plain
 from ..models import BirthProfile, DailyPlanetCards, User
 from . import love_reading, service
 
@@ -27,6 +27,14 @@ log = logging.getLogger("astrodaily.horoscope")
 AREA_PLANETS = (("career", "Saturn"), ("money", "Jupiter"), ("relationships", "Venus"), ("health", "Mars"),
                 ("mind", "Mercury"))
 AREAS = tuple(a for a, _ in AREA_PLANETS)
+
+
+def _object(properties: dict) -> dict:
+    return {"type": "OBJECT", "properties": properties, "required": list(properties)}
+
+
+# The shape the model must answer in, so that no reply comes back as broken JSON or with a key missing.
+RESPONSE_SCHEMA = _object({a: _object({"headline": {"type": "STRING"}, "message": {"type": "STRING"}}) for a in AREAS})
 
 
 def saved(db: Session, profile: BirthProfile, day: date, lang: str) -> DailyPlanetCards | None:
@@ -53,7 +61,7 @@ def _context(user: User, profile: BirthProfile, day: date, chart: dict, core: di
     planets = _placements(chart)
     scores = {a["key"]: a["score"] for a in core["areas"]}
     names = {a["key"]: a["name"]["en"] for a in core["areas"]}
-    lines = [f"- {names[a]}: {_placed(planets[k])}; today's {names[a]} score {scores[a]} out of 5"
+    lines = [f"- {names[a]}: {_placed(planets[k])}; today is {plain.SCORE_WORDS[scores[a]]} for it"
              for a, k in AREA_PLANETS]
     return build_context(user, profile, day, include_matches=False) + "\nPLANET CARDS (one per area, in the order of the output):\n" + "\n".join(lines)
 
@@ -97,11 +105,11 @@ def get_or_build_texts(db: Session, user: User, profile: BirthProfile, day: date
         raise LlmError("not configured")
     system = planet_cards_system_prompt(lang, _context(user, profile, day, chart, core))
     turns = [Turn("user", PLANET_CARDS_REQUEST)]
-    result = client.generate(system, turns)
+    result = client.generate(system, turns, schema=RESPONSE_SCHEMA)
     texts = _acceptable(result.text)
     if texts is None:
         log.info("planet cards did not fit or broke tone rules; retrying once")
-        result = client.generate(system + RETRY_NOTE, turns)
+        result = client.generate(system + RETRY_NOTE, turns, schema=RESPONSE_SCHEMA)
         texts = _acceptable(result.text)
     if texts is None:
         raise LlmError("planet cards")  # save nothing; the next open tries again

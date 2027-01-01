@@ -6,7 +6,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..calc import matching, names, zodiac
+from ..calc import matching, zodiac
 from ..chat.llm import LlmClient, LlmError, Turn
 from ..chat.prompt import MATCH_REQUEST, RETRY_NOTE, match_system_prompt
 from ..chat.safety import breaks_tone_rules
@@ -26,17 +26,24 @@ def forget(db: Session, profile: BirthProfile) -> None:
                                               MatchSummary.second_profile_id == profile.id)))
 
 
+# What each part is about, as a friend would say it.
+MEANINGS = {"varna": "how you each look at life", "vashya": "how much you listen to each other",
+            "tara": "the comfort and luck you bring each other", "yoni": "physical closeness",
+            "graha_maitri": "being friends and thinking alike", "gana": "temper and how you react",
+            "bhakoot": "feelings and building a life together", "nadi": "how your energy levels suit"}
+
+
 def context(result: dict, a: matching.Moon, b: matching.Moon, you_first: bool) -> str:
     """The match as plain lines. [you_first] says whether the first column is you or the other person."""
     who = ("you", "the other person") if you_first else ("the other person", "you")
 
     def person(label: str, m: matching.Moon) -> str:
-        return f"{label}: Moon in {zodiac.SIGNS[m.sign - 1][0]}, birth star {names.NAKSHATRA[m.nakshatra - 1][0]}."
+        return f"{label}: Moon in {zodiac.SIGNS[m.sign - 1][0]}."
 
     lines = [person(f"First column ({who[0]})", a), person(f"Second column ({who[1]})", b),
              f"Total: {result['total']:g} out of {result['max']}."]
     for p in result["parts"]:
-        lines.append(f"{p['key'].replace('_', ' ').title()}: {p['points']:g} of {p['max']}.")
+        lines.append(f"{p['key'].replace('_', ' ').title()}: {p['points']:g} of {p['max']} ({MEANINGS[p['key']]}).")
     return "\n".join(lines)
 
 

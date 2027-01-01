@@ -11,22 +11,22 @@ _WINDOW_LABELS_HI = {
 }
 
 _WINDOW_REASONS_HI = {
-    "Amrit": "महत्वपूर्ण और ध्यान लगाने वाले कामों के लिए अच्छा समय है।",
-    "Abhijit Muhurat": "दोपहर के आसपास: निर्णायक और सार्थक कामों में मदद करता है।",
-    "Shubh": "स्थिर प्रगति, योजना बनाने और लोगों के साथ काम करने के लिए अच्छा समय है।",
-    "Labh": "व्यावहारिक लाभ, लेन-देन और काम पूरा करने के लिए अच्छा समय है।",
-    "Char": "छोटे-मोटे कामों, रोज़ की आवाजाही और लचीले कामों के लिए अच्छा समय है।",
-    "Rahu Kaal": "अस्थिर समय है (राहु काल)। बड़ी नई शुरुआत के बजाय रोज़ के कामों पर टिके रहें।",
-    "Kaal": "दिन का धीमा समय है: नई प्रतिबद्धताओं से ज़्यादा रखरखाव के लिए बेहतर है।",
-    "Rog": "दिन का कम ऊर्जा वाला समय है: गति संभालें और काम हल्के रखें।",
-    "Udveg": "दिन का बेचैन समय है: बड़े फैसलों से ज़्यादा शांत रोज़ की दिनचर्या चुनें।",
+    "Amrit": "ज़रूरी और पूरा ध्यान माँगने वाले काम के लिए अच्छा समय है।",
+    "Abhijit Muhurat": "दोपहर के आसपास: फ़ैसले लेने और ज़रूरी काम निपटाने का अच्छा समय है।",
+    "Shubh": "योजना बनाने, लोगों के साथ काम करने और काम आगे बढ़ाने का अच्छा समय है।",
+    "Labh": "खरीद-बिक्री, पैसों के काम और शुरू किया काम पूरा करने का अच्छा समय है।",
+    "Char": "बाहर के छोटे काम, आना-जाना और बदलते रहने वाले कामों के लिए अच्छा समय है।",
+    "Rahu Kaal": "यह राहु काल है, थोड़ा अनिश्चित समय। रोज़ के काम करें, कोई बड़ा नया काम शुरू न करें।",
+    "Kaal": "दिन का धीमा समय है: नया वादा करने से अच्छा है पहले के काम देखना।",
+    "Rog": "इस समय ऊर्जा कम लग सकती है: धीरे चलें और हल्के काम रखें।",
+    "Udveg": "इस समय मन बेचैन रह सकता है: रोज़ के काम करें, बड़े फ़ैसले बाद में लें।",
 }
 _SATURN_HI = {
-    "rising": ("12", "यह शनि की साढ़े साती नाम की लंबी अवधि की शुरुआत है: गति धीमी रखें और सोचने के लिए समय लें।"),
-    "peak": ("1", "यह साढ़े साती नाम की लंबी अवधि का मध्य है। जल्दबाज़ी से ज़्यादा स्थिर अनुशासन काम करता है।"),
-    "setting": ("2", "यह साढ़े साती का आख़िरी दौर है। अपनी प्रतिबद्धताएँ तय करने का अच्छा समय है।"),
-    "ashtama": ("8", "इसे अष्टम शनि कहते हैं। धैर्य रखें और ध्यान से तैयारी करें।"),
-    "ardhashtama": ("4", "अक्सर इसे ढैया कहते हैं। घर और काम की ज़िम्मेदारियों में संतुलन रखें।"),
+    "rising": ("12", "यहाँ से साढ़े साती नाम का लंबा समय शुरू होता है, जिसमें सब्र काम आता है। धीरे चलें और सोचने का समय निकालें।"),
+    "peak": ("1", "यह साढ़े साती नाम के लंबे समय का बीच का हिस्सा है, जिसमें सब्र काम आता है। जल्दबाज़ी से अच्छा है नियम से काम करते रहना।"),
+    "setting": ("2", "यह साढ़े साती नाम के लंबे समय का आख़िरी हिस्सा है, जिसमें सब्र काम आता है। अपने वादे और ज़िम्मेदारियाँ निपटाने का अच्छा समय है।"),
+    "ashtama": ("8", "इसे अष्टम शनि कहते हैं, यह धीमा दौर होता है। सब्र रखें और अच्छे से तैयारी करें।"),
+    "ardhashtama": ("4", "इसे अक्सर ढैया कहते हैं, यह धीमा दौर होता है। घर और काम, दोनों को ठीक से समय दें।"),
 }
 
 
@@ -83,22 +83,22 @@ def _area_part(house: Any) -> str:
 def signal_reason_hi(signal_id: str, params: dict[str, Any]) -> str:
     params = params or {}
     if signal_id == "chandra_bala_good":
-        return f"आज चंद्रमा {_area_part(params.get('house'))}। स्थिर प्रगति और शांत एकाग्रता के लिए अच्छा दिन है।"
+        return f"आज चंद्रमा {_area_part(params.get('house'))}। आराम से, मन लगाकर काम निपटाने के लिए अच्छा दिन है।"
     if signal_id == "chandra_bala_poor":
-        return f"आज चंद्रमा {_area_part(params.get('house'))}। संयमित गति और रोज़ के कामों के लिए दिन है।"
+        return f"आज चंद्रमा {_area_part(params.get('house'))}। आज जल्दी न करें, रोज़ के कामों पर ध्यान दें।"
     if signal_id.startswith("tara_"):
         if signal_id == "tara_janma":
-            return "आज का नक्षत्र आपका अपना जन्म नक्षत्र है। हल्के से चलने और अपना ख्याल रखने का दिन है।"
+            return "आज का नक्षत्र आपका अपना जन्म नक्षत्र है। आज आराम से चलें और अपना ध्यान रखें।"
         kind = next((k for slug, _, k in rules.TARA_TABLE.values() if signal_id == f"tara_{slug}"), None)
         if kind == "favourable":
-            return "आज का नक्षत्र आपके जन्म नक्षत्र से अच्छी तरह मेल खाता है। स्थिर और रचनात्मक मेहनत के लिए अच्छा दिन है।"
-        return "आज का नक्षत्र आपके जन्म नक्षत्र से अच्छी तरह मेल नहीं खाता। अपनी रोज़ की दिनचर्या पर टिके रहें और बड़े नए कदम टालें।"
+            return "आज का नक्षत्र आपके जन्म नक्षत्र से अच्छा मेल खाता है। किसी काम में लगकर मेहनत करने के लिए अच्छा दिन है।"
+        return "आज का नक्षत्र आपके जन्म नक्षत्र से कम मेल खाता है। रोज़ के काम करें और कोई बड़ा नया कदम अभी टालें।"
     if signal_id.startswith("gochara_"):
         planet = params.get("planet") or signal_id.split("_")[1].title()
         head = f"{plain.planet_with_hint(planet, 'hi')} {_area_part(params.get('house'))}।"
         if signal_id.endswith("_good"):
-            return head + " अब स्थिर प्रगति आसानी से आती है।"
-        return head + " धीमे चलें और कदम उठाने से पहले योजना बनाएँ।"
+            return head + " अभी इस हिस्से के काम आसानी से बन सकते हैं।"
+        return head + " अभी यहाँ काम धीरे बन सकते हैं, इसलिए पहले सोचें, फिर कदम उठाएँ।"
     if signal_id.startswith("sade_sati_") or signal_id in ("ashtama_shani", "ardhashtama_shani"):
         phase = params.get("phase") or ({ "sade_sati_rising": "rising", "sade_sati_peak": "peak",
                                            "sade_sati_setting": "setting", "ashtama_shani": "ashtama" }.get(signal_id)
@@ -108,30 +108,30 @@ def signal_reason_hi(signal_id: str, params: dict[str, Any]) -> str:
     if signal_id.startswith("dasha_"):
         maha = plain.planet_with_hint(params.get("mahadasha", ""), "hi")
         antar = plain.planet_with_hint(params.get("antardasha", ""), "hi")
-        return f"आपका मुख्य जीवन काल {maha} के अधीन है, और उसके भीतर {antar} की उप-अवधि है। मिलकर ये इस दौर की बड़ी दिशा तय करते हैं।"
+        return f"अभी {maha} का लंबा दौर चल रहा है, और उसके अंदर {antar} का छोटा दौर। इस लंबे दौर की बड़ी बातें इन्हीं दोनों से जुड़ी रह सकती हैं।"
     if signal_id == "amavasya":
-        return "आज अमावस्या (नया चाँद) है। शांत समीक्षा और काम समेटने के लिए अच्छा है, बड़ी नई शुरुआत के लिए नहीं।"
+        return "आज अमावस्या (नया चाँद) है। पिछले काम देखने और निपटाने के लिए अच्छा है, बड़ी नई शुरुआत के लिए नहीं।"
     if signal_id == "rikta_tithi":
-        return f"आज खाली चंद्र दिन ({_tithi_hi(params)}) है। नए काम शुरू करने से ज़्यादा पुराना काम पूरा करना बेहतर है।"
+        return f"आज {_tithi_hi(params)} है, जिसे खाली तिथि कहते हैं। नया काम शुरू करने से अच्छा है पुराना पूरा करना।"
     if signal_id in ("tithi_nanda", "tithi_bhadra", "tithi_jaya", "tithi_purna"):
         cat_name = params.get("category") or rules.TITHI_CATEGORIES.get(signal_id, ("",))[0]
         kind = plain.TITHI_KIND_HI.get(cat_name, "एक चंद्र दिन")
         suits = plain.suits_text(params.get("suits", []), "hi")
         if signal_id == "tithi_purna":
             return f"आज {kind} ({_tithi_hi(params)}) है।" + (
-                f" {suits} इस दिन के लिए उपयुक्त हैं।" if suits else ""
+                f" आज ये काम अच्छे रहते हैं: {suits}।" if suits else ""
             )
         return f"आज {kind} ({_tithi_hi(params)}) है, और यह {suits} के लिए अच्छा है।"
     if signal_id == "special_ekadashi":
         which = "कृष्ण" if params.get("tithi_number") == 26 else "शुक्ल"
-        return f"{which} एकादशी पारंपरिक रूप से सजग सादगी के लिए मानी जाती है।"
+        return f"{which} एकादशी: कई लोग यह दिन सादगी और शांति से बिताते हैं।"
     if signal_id == "special_pradosh":
         which = "कृष्ण" if params.get("tithi_number") == 28 else "शुक्ल"
-        return f"{which} प्रदोष (त्रयोदशी) शांत शाम के चिंतन के लिए अच्छा है।"
+        return f"{which} प्रदोष (त्रयोदशी): शाम को शांति से बैठकर सोचने के लिए अच्छा है।"
     if signal_id == "special_sankashti":
-        return "संकष्टी चतुर्थी पारंपरिक रूप से स्थिर संकल्प के लिए रखी जाती है।"
+        return "संकष्टी चतुर्थी: परंपरा में इसे अपने इरादे पर टिके रहने का दिन माना जाता है।"
     if signal_id == "special_purnima":
-        return "पूर्णिमा पूर्ण चंद्रमा और साझा करने का समय है।"
+        return "पूर्णिमा यानी पूरा चाँद: काम पूरे करने और मिल-बाँटने का समय।"
     if signal_id.startswith("nakshatra_"):
         slug = signal_id[len("nakshatra_"):]
         info = rules.NAKSHATRA_CATEGORIES.get(slug)
@@ -140,17 +140,17 @@ def signal_reason_hi(signal_id: str, params: dict[str, Any]) -> str:
         nak_num = params.get("nakshatra")
         nak = names.NAKSHATRA[nak_num - 1][1] if isinstance(nak_num, int) and 1 <= nak_num <= 27 else str(params.get("nakshatra", ""))
         if kind == "info":
-            return f"आज चंद्रमा का नक्षत्र {nak} है, जो एक मिश्रित नक्षत्र है। रोज़ की दिनचर्या स्थिर रखें और गति संभालकर चलें।"
+            return f"आज चंद्रमा का नक्षत्र {nak} है, जो एक मिश्रित नक्षत्र है। रोज़ के काम करें और खुद पर ज़्यादा बोझ न डालें।"
         desc = plain.NAKSHATRA_KIND_HI.get(label, "एक नक्षत्र")
         if kind == "favourable":
             return f"आज चंद्रमा का नक्षत्र {nak} है, {desc}। {plain.suits_text(params.get('suits', []), 'hi')} के लिए अच्छा है।"
-        return f"आज चंद्रमा का नक्षत्र {nak} है, {desc}। नई शुरुआत से ज़्यादा ध्यान लगाकर करने वाले व्यावहारिक कामों के लिए बेहतर है।"
+        return f"आज चंद्रमा का नक्षत्र {nak} है, {desc}। कुछ नया शुरू करने से अच्छा है ध्यान से करने वाले ज़रूरी काम निपटाना।"
     if signal_id == "vishti_karana":
-        return "दिन की शुरुआत बेचैन आधे दिन (विष्टि, जिसे भद्रा भी कहते हैं) से होती है। नई प्रतिबद्धताएँ लेने से ज़्यादा पहले से चल रहे कामों को आगे बढ़ाएँ।"
+        return "दिन की शुरुआत विष्टि (भद्रा) नाम के अनिश्चित समय से होती है। नए वादे करने के बजाय पहले से चल रहे काम आगे बढ़ाएँ।"
     if signal_id == "inauspicious_yoga":
         n = params.get("yoga_number")
         yoga = names.YOGA[n - 1][1] if isinstance(n, int) and 1 <= n <= 27 else str(params.get("yoga", ""))
-        return f"आज का दिन-संयोग ({yoga}) काम की योजना और बारीकियों में ज़्यादा ध्यान माँगता है।"
+        return f"आज के योग (सूरज और चाँद के मेल से बना {yoga}) में थोड़ी सावधानी अच्छी है। समय और छोटी बातें दोबारा देख लें।"
     if signal_id.startswith("vara_"):
         return f"{_vara_hi(params)} {plain.planet_with_hint(params.get('lord', ''), 'hi')} का दिन है।"
     if signal_id == "mercury_retrograde":

@@ -163,12 +163,12 @@ TITHI_SIGNAL_BY_PAKSHA_NUM: dict[int, str] = {
 
 # UNVERIFIED: Special lunar-day informational signals (tithi 1..30 -> (signal_id, label, reason)).
 SPECIAL_TITHI_DAYS: dict[int, tuple[str, str, str]] = {
-    11: ("special_ekadashi", "Ekadashi", "Shukla Ekadashi is traditionally observed for mindful simplicity."),
-    26: ("special_ekadashi", "Ekadashi", "Krishna Ekadashi is traditionally observed for mindful simplicity."),
-    13: ("special_pradosh", "Pradosh", "Shukla Pradosh (Trayodashi) favours calm evening reflection."),
-    28: ("special_pradosh", "Pradosh", "Krishna Pradosh (Trayodashi) favours calm evening reflection."),
-    19: ("special_sankashti", "Sankashti Chaturthi", "Sankashti Chaturthi is traditionally kept for steady resolve."),
-    15: ("special_purnima", "Purnima", "Purnima marks full-moon culmination and sharing."),
+    11: ("special_ekadashi", "Ekadashi", "Shukla Ekadashi: many people keep this day simple and calm."),
+    26: ("special_ekadashi", "Ekadashi", "Krishna Ekadashi: many people keep this day simple and calm."),
+    13: ("special_pradosh", "Pradosh", "Shukla Pradosh (Trayodashi): a good evening to sit quietly and think."),
+    28: ("special_pradosh", "Pradosh", "Krishna Pradosh (Trayodashi): a good evening to sit quietly and think."),
+    19: ("special_sankashti", "Sankashti Chaturthi", "Sankashti Chaturthi: by tradition, a day to stick to what you have decided."),
+    15: ("special_purnima", "Purnima", "Purnima is the full moon, a time to finish things and to share."),
 }
 
 # UNVERIFIED: Bounded natal-lord tone modifiers for running dasha themes.

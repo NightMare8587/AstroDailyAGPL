@@ -69,6 +69,11 @@ TITHI_KIND_HI = {
 }
 
 
+# The day's score in words, for the model: given a number, it repeats the number the screen already shows.
+SCORE_WORDS = {1: "a day to go easy", 2: "a slower day", 3: "an ordinary, even day", 4: "a good day",
+               5: "a very good day"}
+
+
 def hint(planet: str, lang: str = "en") -> str:
     """"energy and courage" for Mars ("" if unknown)."""
     return PLANET_HINT.get(planet, ("", ""))[1 if lang == "hi" else 0]
@@ -105,7 +110,7 @@ _SUIT_WORDS = {"auspicious_acts": "good deeds", "victory": "winning", "completio
                "fresh_starts": "fresh starts", "gentle_work": "gentle work"}
 _SUIT_WORDS_HI = {
     "auspicious_acts": "शुभ काम", "victory": "जीत", "completion": "काम पूरा करना",
-    "joyful_beginnings": "खुशनुमा शुरुआत", "long_term_commitments": "लंबी अवधि की प्रतिबद्धताएँ",
+    "joyful_beginnings": "खुशनुमा शुरुआत", "long_term_commitments": "लंबे समय के वादे",
     "fresh_starts": "नई शुरुआत", "gentle_work": "हल्का-फुल्का काम", "celebrations": "उत्सव",
     "health": "सेहत", "competition": "मुकाबला", "completing_pending_work": "अधूरा काम पूरा करना",
     "avoid_launches": "नई शुरुआत से बचना", "journeys": "यात्राएँ",

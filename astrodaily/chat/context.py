@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..calc import matching, names, yogas, zodiac
 from ..calc.kundli import compute_chart, resolve_birth_moment
-from ..content import yoga_text
+from ..content import plain, yoga_text
 from ..horoscope import love_reading, service
 from ..horoscope.signals import natal_from_chart
 from ..models import BirthProfile, Place, User, primary_profile
@@ -43,6 +43,27 @@ def _hm(value: datetime, tz: str) -> str:
     return value.astimezone(ZoneInfo(tz)).strftime("%H:%M")
 
 
+# The house each everyday topic is read from (common convention).
+TOPIC_HOUSES = (("work", 10), ("money", 2), ("home", 4), ("love and partner", 7), ("study", 5), ("travel", 9))
+
+
+def topic_line(chart: dict) -> str | None:
+    """The one birth fact to start from for each topic: the planets in its house, else that house's lord."""
+    if len(chart.get("houses") or []) < 12:
+        return None
+    where = {x["key"]: x["house"] for x in chart["planets"]}
+    out = []
+    for topic, n in TOPIC_HOUSES:
+        house = chart["houses"][n - 1]
+        if house["planets"]:
+            fact = " and ".join(map(plain.planet_with_hint, house["planets"])) + " there"
+        else:
+            lord = house["lord"]
+            fact = f"empty; its lord {plain.planet_with_hint(lord)} is in house {where[lord]} ({plain.area(where[lord])})"
+        out.append(f"{topic} (house {n}): {fact}")
+    return "BIRTH BY TOPIC (lasting): " + "; ".join(out) + "."
+
+
 def chart_lines(p: BirthProfile) -> list[str]:
     """The birth chart as plain facts: where each planet sits and how strongly, the yogas and doshas that are present,
     and the partnership facts the love reading uses. Needs the birth time and city. Derived facts only (no degrees or dates)."""
@@ -67,19 +88,22 @@ def chart_lines(p: BirthProfile) -> list[str]:
                    "it would count as a milder dosha; the answer depends on which text is followed.")
     others = {k: v["name"][0] for k, v in yoga_text.TEXT.items() if k != "mangal_dosha"}
     houses = chart.get("houses") or []
-    house_line = "HOUSES (whole-sign from the ascendant; lord and planets in each): " + "; ".join(
-        f"house {h['house']} {zodiac.SIGNS[h['sign'] - 1][0]} (lord {h['lord']}; planets: "
-        f"{', '.join(h['planets']) or 'none'})" for h in houses) + "."
+    house_line = "HOUSES (whole-sign from the ascendant): " + "; ".join(
+        f"house {h['house']} {zodiac.SIGNS[h['sign'] - 1][0]} (lord {h['lord']})" for h in houses) + "."
     lines = [
         "CHART (derived; rules are common convention, not verified): " + "; ".join(placed) + ".",
         house_line,
+        topic_line(chart),
         mangal,
         "Other yogas and doshas present: " + (", ".join(others[k] + (f" ({', '.join(present[k]['planets'])})" if present[k]["planets"] else "")
                                                        for k in others if k in present) or "none") + ". Checked and not present: "
         + (", ".join(n for k, n in others.items() if k not in present) or "none") + ".",
-        "PARTNERSHIP: " + " ".join(love_reading.facts(chart).splitlines()),
+        # Only what the lines above do not already say.
+        "PARTNERSHIP: " + " ".join(x.replace("Darakaraka, ", "")  # the model turns it into कारक
+                                   for x in love_reading.facts(chart).splitlines()
+                                   if x.startswith(("Planet that shows", "Navamsa"))),
     ]
-    return lines
+    return [x for x in lines if x]
 
 
 def saved_matches(user: User, p: BirthProfile) -> list[dict]:
@@ -132,7 +156,10 @@ def match_lines(user: User, p: BirthProfile) -> list[str]:
     return lines
 
 
-def build_context(user: User, p: BirthProfile, day: date | None = None, *, include_matches: bool = True) -> str:
+def build_context(user: User, p: BirthProfile, day: date | None = None, *, include_matches: bool = True,
+                  numbers: bool = False, today: str = "full", slot_names: bool = True) -> str:
+    """``numbers``: scores as "3 out of 5" rather than in words. ``today``: "full", "last" (the day's facts after the
+    rest, marked) or "none" (see chat/question.py). ``slot_names``: whether a good time keeps its Sanskrit name."""
     loc = day_location(user, p)
     day = day or service.today_in(loc.timezone)
     core = service.personal_card_core(p, day, loc.latitude, loc.longitude, loc.timezone)
@@ -149,27 +176,42 @@ def build_context(user: User, p: BirthProfile, day: date | None = None, *, inclu
                   f"birth star (nakshatra) {names.NAKSHATRA[natal.moon_nakshatra - 1][0]}; "
                   f"ascendant (lagna) {zodiac.SIGNS[natal.lagna_sign - 1][0]}; "
                   f"running period (Vimshottari dasha) {dasha.get('mahadasha', 'unknown')} / {dasha.get('antardasha', 'unknown')}.")
-    lines = [
+    head = [
         f"DATE: {day.isoformat()} ({pan['vara']['en']}), city: {loc.place_name or 'unknown'}.",
         "PERSON (derived facts only): " + person,
-        f"TODAY: day score {core['score']} out of 5 (1 = go easy, 5 = very supportive). Area scores, also out of 5: "
-        + ", ".join(f"{a['name']['en']} {a['score']}" for a in core["areas"]) + ".",
+    ]
+    if numbers:
+        scores = (f"TODAY: day score {core['score']} out of 5 (1 = go easy, 5 = very supportive). Area scores, also out "
+                  "of 5: " + ", ".join(f"{a['name']['en']} {a['score']}" for a in core["areas"]) + ".")
+    else:
+        scores = (f"TODAY: day score: {plain.SCORE_WORDS[core['score']]}. Area scores: "
+                  + "; ".join(f"{a['name']['en']}: {plain.SCORE_WORDS[a['score']]}" for a in core["areas"]) + ".")
+    now = [
+        scores,
         "Suits today: " + (" | ".join(s["reason"] for s in core["dos"]) or "nothing notable") + ".",
         "Go easy on: " + (" | ".join(s["reason"] for s in core["donts"]) or "nothing notable") + ".",
     ]
-    if p.exact:
-        lines += chart_lines(p)
-    if include_matches:
-        lines += match_lines(user, p)
+    born = (chart_lines(p) if p.exact else []) + (match_lines(user, p) if include_matches else [])
+    later = []
     if core["theme"]:
-        lines.append("Theme: " + core["theme"]["reason"])
+        later.append("Theme: " + core["theme"]["reason"])
     if core["coming_up"]:
-        lines.append("Coming up: " + core["coming_up"]["reason"])
+        later.append(core["coming_up"]["reason"])  # it already begins "Coming up:"
+
+    def times(slots: list[dict]) -> str:
+        return ", ".join((f"{x['label']} " if slot_names else "")
+                         + f"{_hm(x['start'], loc.timezone)}-{_hm(x['end'], loc.timezone)}" for x in slots) or "none listed"
+
     w = core["windows"]
-    lines.append("Good times today: " + (", ".join(f"{x['label']} {_hm(x['start'], loc.timezone)}-{_hm(x['end'], loc.timezone)}"
-                                                for x in w["best"]) or "none listed") + ".")
-    lines.append("Times to go easy: " + (", ".join(f"{x['label']} {_hm(x['start'], loc.timezone)}-{_hm(x['end'], loc.timezone)}"
-                                                for x in w["avoid"]) or "none listed") + ".")
-    lines.append(f"Panchang: tithi {pan['tithi']['en']} ({pan['tithi'].get('paksha')} paksha), nakshatra "
+    later.append("Good times today (best first): " + times(w["best"]) + ".")
+    later.append("Times to go easy: " + times(w["avoid"]) + ".")
+    later.append(f"Panchang: tithi {pan['tithi']['en']} ({pan['tithi'].get('paksha')} paksha), nakshatra "
                  f"{pan['nakshatra']['en']}, yoga {pan['yoga']['en']}, karana {pan['karana']['en']}.")
+    # Without a birth chart there is nothing else to answer from, so the day always stays.
+    if today == "none" and p.exact:
+        lines = head + born
+    elif today == "last" and p.exact:
+        lines = head + born + ["FOR QUESTIONS ABOUT TODAY ONLY:"] + now + later
+    else:
+        lines = head + now + born + later
     return "\n".join(lines)
