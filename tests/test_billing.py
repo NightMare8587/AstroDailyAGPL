@@ -334,6 +334,20 @@ def test_locked_days_carry_special_tithi_without_score(api, paywall):
         assert d["special"] == expected and d["score"] == 0 and d["locked"] is True
 
 
+def test_a_locked_ekadashi_shows_the_public_marker_without_a_score(api, paywall, monkeypatch):
+    h = login(api)
+    profile(api, h)
+    monkeypatch.setattr(horoscope, "today_in", lambda _: date(2026, 12, 27))
+
+    response = api.get("/v1/me/horoscope/month", headers=h, params={"month": "2027-01"})
+    assert response.status_code == 200, response.text
+    days = {d["date"]: d for d in response.json()["days"]}
+    ekadashi = days["2027-01-03"]
+    assert (ekadashi["tithi"], ekadashi["special"]) == (26, "special_ekadashi")
+    assert ekadashi["locked"] is True and ekadashi["score"] == 0
+    assert days["2027-01-04"]["special"] is None
+
+
 def test_month_for_a_premium_account_has_no_locks(api, fake_store, paywall):
     h = login(api)
     profile(api, h)

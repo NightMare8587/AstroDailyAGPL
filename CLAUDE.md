@@ -2,6 +2,19 @@
 
 Open fixes and release steps are in `CLAUDE_CHANGELOG.md` (same folder).
 
+## Who sees what (build 26, server live 2027-01-01)
+
+- One open app for everyone and one offer: ₹299 a month with a 3-day free trial; yearly ₹1,299 has no trial. No ad or
+  organic detection. The app itself also refuses a trial on yearly (`lib/core/billing/store.dart`).
+- `OPEN_START_FROM` (UTC time) turns the open app on for accounts made after it; while set, the hard paywall is off for
+  all. `EARLY_PAYWALL` shows the closable paywall once after the first answer. `OPEN_START_CHAT_FROM` decides which
+  accounts get the new Dhruv limits: 3 questions on day one, then 1 a day; Premium 30.
+- Set these on **both** `AstroDailyAGPL` and `notifications-cron`. Roll back by clearing `OPEN_START_FROM` on both.
+- Trial-end push (`astrodaily/notify/trial_end.py`): the day before, 10:00 to 20:00 local. The cron asks Google Play first,
+  so it needs `BILLING_PROVIDER=google` and `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (a reference to the API service's value).
+- Wording: notifications never tell people to cancel. Only the paywall and the Premium page in Me say how, in one line.
+- Google Play sends renewals and cancellations to `POST /v1/billing/google/notifications`; 204 means accepted.
+
 ## Payments: two gateways, one sells at a time
 
 - `BILLING_PROVIDER` on Railway picks `google` (Play, current) or `razorpay`. Razorpay is offered only to apps that call
