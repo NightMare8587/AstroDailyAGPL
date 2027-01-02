@@ -243,7 +243,8 @@ def _ceil_minute(dt: datetime) -> datetime:
 
 
 def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, months: _Months | None = None,
-                 direction: str | None = None, birth_nak: int | None = None) -> MuhurtaDay:
+                 direction: str | None = None, birth_nak: int | None = None, *,
+                 starting_after: datetime | None = None) -> MuhurtaDay:
     """``direction`` (east, south, west, north) applies to travel; ``birth_nak`` (0..26) is the person's birth star."""
     months = months or _Months()
     pan = daily_panchang(day, lat, lon, tz_name)
@@ -328,17 +329,22 @@ def evaluate_day(task: Task, day: date, lat: float, lon: float, tz_name: str, mo
     windows = [MuhurtaWindow(_ceil_minute(w.start), w.end.replace(second=0, microsecond=0), w.score, w.reasons)
                for w in windows]
     windows = [w for w in windows if w.end - w.start >= MIN_WINDOW]
+    # The preview needs upcoming windows before the per-day limit trims the list.
+    if starting_after is not None:
+        windows = [w for w in windows if w.start > starting_after]
     windows = sorted(sorted(windows, key=lambda w: w.start - w.end)[:MAX_WINDOWS], key=lambda w: w.start)
     rating: Rating = "best" if best >= 3 else "good" if best == 2 else "okay"
     return MuhurtaDay(day, rating, windows)
 
 
 def evaluate_range(task_id: str, first: date, days: int, lat: float, lon: float, tz_name: str,
-                   direction: str | None = None, birth_nak: int | None = None) -> list[MuhurtaDay]:
+                   direction: str | None = None, birth_nak: int | None = None,
+                   starting_after: datetime | None = None) -> list[MuhurtaDay]:
     task = TASKS[task_id]
     ZoneInfo(tz_name)  # fail early on a bad zone
     months = _Months()
-    return [evaluate_day(task, first + timedelta(days=n), lat, lon, tz_name, months, direction, birth_nak)
+    return [evaluate_day(task, first + timedelta(days=n), lat, lon, tz_name, months, direction, birth_nak,
+                         starting_after=starting_after)
             for n in range(days)]
 
 

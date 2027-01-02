@@ -184,6 +184,30 @@ def test_fasts_api_free_home_city_save_export_and_delete(client, db, monkeypatch
     assert client.delete("/v1/me", headers=h).status_code == 204
 
 
+def test_fasts_exposes_yesterdays_ekadashi_separately_until_parana_ends(client, monkeypatch):
+    from astrodaily.api import fast_routes
+
+    fast = next(f for f in upcoming_fasts(date(2026, 1, 1), date(2026, 2, 1), *DELHI, ["ekadashi"])
+                if f.parana and f.parana.end)
+    assert fast.parana and fast.parana.end
+    instant = fast.parana.end - timedelta(minutes=1)
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(fast_routes, "datetime", FixedClock)
+    headers = login(client, sub="ongoing-fast")
+    before = client.get("/v1/me/fasts", headers=headers).json()
+    assert before["ongoing"]["date"] == fast.date.isoformat()
+    assert all(item["date"] > fast.date.isoformat() for item in before["fasts"])
+    saved = client.put("/v1/me/fasts", headers=headers, json={"fasts": ["ekadashi"]}).json()
+    assert saved["ongoing"] == before["ongoing"]
+    instant = fast.parana.end
+    assert client.get("/v1/me/fasts", headers=headers).json()["ongoing"] is None
+
+
 def test_evening_before_fast_reminder_respects_prefs_lang_tz_and_no_duplicates(db):
     u = mk(db, language="hi")
     u.notification_prefs.fasts = "ekadashi,sankashti"

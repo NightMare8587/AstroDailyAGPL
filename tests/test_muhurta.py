@@ -8,7 +8,7 @@ from astrodaily.calc import muhurta
 from astrodaily.calc.muhurta import TASKS, evaluate_day, evaluate_range
 from astrodaily.calc import ephem
 from astrodaily.calc.panchang import compute_panchang
-from astrodaily.horoscope import service
+from astrodaily.api import muhurta_routes
 from astrodaily.models import Place
 from test_billing import api, buy, fake_store, paywall  # noqa: F401  (fixtures)
 from test_daily_text import login, profile
@@ -234,16 +234,19 @@ def test_preview_is_fixed_to_the_event_place_and_never_exposes_hidden_times_or_b
     today = date(2026, 12, 5)
     zones = []
 
-    def today_at(zone):
-        zones.append(zone)
-        return today
+    class LateEvening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            zones.append(tz.key)
+            return datetime.fromisoformat("2026-12-06T04:38:00+00:00").astimezone(tz)
 
-    def range_at(task, first, days, lat, lon, zone, direction, nak):
+    def range_at(task, first, days, lat, lon, zone, direction, nak, starting_after):
         assert (task, first, days, lat, lon, zone, direction) == (
             "travel", today, 30, 43.7, -79.4, "America/Toronto", "south",
         )
         assert nak is not None and 0 <= nak < 27
-        ratings = {1: "good", 2: "best", 4: "good", 29: "best"}
+        assert starting_after.isoformat() == "2026-12-05T23:38:00-05:00"
+        ratings = {0: "best", 1: "good", 2: "best", 4: "good", 29: "best"}
         result = []
         for offset in range(days):
             day = first + timedelta(days=offset)
@@ -251,11 +254,11 @@ def test_preview_is_fixed_to_the_event_place_and_never_exposes_hidden_times_or_b
             reason = muhurta.Reason(f"Reason {offset}", f"कारण {offset}")
             result.append(muhurta.MuhurtaDay(
                 day, ratings.get(offset, "okay"),
-                [muhurta.MuhurtaWindow(start, start + timedelta(hours=1), 2, [reason])],
+                [muhurta.MuhurtaWindow(start, start + timedelta(hours=1), 2, [reason])] if start > starting_after else [],
             ))
         return result
 
-    monkeypatch.setattr(service, "today_in", today_at)
+    monkeypatch.setattr(muhurta_routes, "datetime", LateEvening)
     monkeypatch.setattr(muhurta, "evaluate_range", range_at)
     response = preview(api, h, task="travel", place_id=6167865, direction="south",
                        start="2027-01-01", days=1)
@@ -281,9 +284,16 @@ def test_preview_accepts_no_good_days_or_only_best_days(api, monkeypatch, rating
     h = login(api)
     profile(api, h)
 
-    def range_at(task, first, days, lat, lon, zone, direction, nak):
-        return [muhurta.MuhurtaDay(first + timedelta(days=i), ratings[i] if i < len(ratings) else "okay")
-                for i in range(days)]
+    def range_at(task, first, days, lat, lon, zone, direction, nak, starting_after):
+        results = []
+        for i in range(days):
+            day = first + timedelta(days=i)
+            start = datetime.combine(day, datetime.min.time(), tzinfo=ZoneInfo(zone)) + timedelta(days=1, hours=-1)
+            results.append(muhurta.MuhurtaDay(
+                day, ratings[i] if i < len(ratings) else "okay",
+                [muhurta.MuhurtaWindow(start, start + timedelta(minutes=30), 3, [])],
+            ))
+        return results
 
     monkeypatch.setattr(muhurta, "evaluate_range", range_at)
     response = preview(api, h, task="vehicle")
@@ -294,6 +304,24 @@ def test_preview_accepts_no_good_days_or_only_best_days(api, monkeypatch, rating
     assert value["best_ahead"] is best_ahead
     assert value["more_count"] == more_count
     assert value["tara_applied"] is False
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_preview_cutoff_is_strict_for_every_activity_and_keeps_full_day_history(task):
+    today = date(2027, 1, 1)
+    zone = ZoneInfo(DELHI[2])
+    now = datetime(2027, 1, 1, 23, 38, tzinfo=zone)
+    full = evaluate_range(task, today, 3, *DELHI)
+    upcoming = evaluate_range(task, today, 3, *DELHI, starting_after=now)
+    assert not upcoming[0].windows
+    assert upcoming[0].rating == full[0].rating
+    assert upcoming[1:] == full[1:]
+    for day in full:
+        if day.windows:
+            start = day.windows[0].start
+            at_start = evaluate_range(task, day.date, 1, *DELHI, starting_after=start)[0]
+            assert all(w.start > start for w in at_start.windows)
+            break
 
 
 def test_preview_requires_consent_and_validates_task_direction_and_place(api):

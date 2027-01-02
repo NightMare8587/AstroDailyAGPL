@@ -2,6 +2,7 @@
 from datetime import date as date_type
 from datetime import datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -178,15 +179,16 @@ def my_muhurta_preview(
     task: TaskId, place_id: int | None = None, direction: Direction | None = None,
     user: User = Depends(require_consent), db: Session = Depends(get_db),
 ) -> MuhurtaPreviewOut:
-    """Show only the first favourable day in full, and the next ordinary good date."""
+    """Show the first favourable day with a window still ahead, and the next ordinary good date."""
     loc = _where(db, user, place_id)
-    today = service.today_in(loc.timezone)
+    now = datetime.now(ZoneInfo(loc.timezone))
+    today = now.date()
     check_date("start", today)
     check_date("end", today + timedelta(days=PREVIEW_DAYS - 1))
     nak = _birth_nakshatra(user, task)
     days = _compute(muhurta.evaluate_range, task, today, PREVIEW_DAYS,
-                    loc.latitude, loc.longitude, loc.timezone, direction, nak)
-    favourable = [day for day in days if day.rating in ("good", "best")]
+                    loc.latitude, loc.longitude, loc.timezone, direction, nak, now)
+    favourable = [day for day in days if day.rating in ("good", "best") and day.windows]
     first = favourable[0] if favourable else None
     remaining = favourable[1:]
     second = next((day for day in remaining if day.rating == "good"), None)

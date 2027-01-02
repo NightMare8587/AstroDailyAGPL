@@ -2,6 +2,7 @@
 from datetime import date as date_type
 from datetime import datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
@@ -47,6 +48,7 @@ class FastsOut(BaseModel):
     timezone: str
     place: PlaceOut | None = None
     fasts: list[FastDayOut]
+    ongoing: FastDayOut | None = None
 
 
 class FastsIn(BaseModel):
@@ -80,6 +82,18 @@ def _kept_list(user: User) -> list[FastKind]:
     return normalize_fast_kinds(prefs.fasts if prefs else "")  # type: ignore[return-value]
 
 
+def _schedule(loc: service.DayLocation, place: PlaceOut | None, days: int, kept: list[FastKind]) -> FastsOut:
+    now = datetime.now(ZoneInfo(loc.timezone))
+    start = now.date()
+    end = start + timedelta(days=days - 1)
+    items = upcoming_fasts(start - timedelta(days=1), end, loc.latitude, loc.longitude, loc.timezone, FAST_KINDS)
+    ongoing = next((item for item in items if item.date < start and item.parana
+                    and item.parana.end and item.parana.end > now), None)
+    return FastsOut(kept=kept, timezone=loc.timezone, place=place,
+                    fasts=[_fast_out(item) for item in items if item.date >= start],
+                    ongoing=_fast_out(ongoing) if ongoing else None)
+
+
 @router.get("/fasts", response_model=FastsOut)
 def get_fasts(
     days: int = Query(60, ge=1, le=120),
@@ -87,15 +101,7 @@ def get_fasts(
 ) -> FastsOut:
     """Upcoming fasts (Ekadashi, Pradosh, Sankashti, Purnima) with home-city timings, plus the user's kept fasts."""
     loc, place = _location_for(user)
-    start = service.today_in(loc.timezone)
-    end = start + timedelta(days=days - 1)
-    items = upcoming_fasts(start, end, loc.latitude, loc.longitude, loc.timezone, FAST_KINDS)
-    return FastsOut(
-        kept=_kept_list(user),
-        timezone=loc.timezone,
-        place=place,
-        fasts=[_fast_out(item) for item in items],
-    )
+    return _schedule(loc, place, days, _kept_list(user))
 
 
 @router.put("/fasts", response_model=FastsOut)
@@ -111,12 +117,4 @@ def set_fasts(
     prefs.fasts = ",".join(kept)
     db.commit()
     loc, place = _location_for(user)
-    start = service.today_in(loc.timezone)
-    end = start + timedelta(days=days - 1)
-    items = upcoming_fasts(start, end, loc.latitude, loc.longitude, loc.timezone, FAST_KINDS)
-    return FastsOut(
-        kept=kept,  # type: ignore[arg-type]
-        timezone=loc.timezone,
-        place=place,
-        fasts=[_fast_out(item) for item in items],
-    )
+    return _schedule(loc, place, days, kept)  # type: ignore[arg-type]
