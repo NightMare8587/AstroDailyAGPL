@@ -119,13 +119,13 @@ def heads_up_push(event: Event, moon_sign: int, lang: str) -> Push:
 
 
 def run_transit_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
-                     dry_run: bool = False) -> RunResult:
+                     dry_run: bool = False, only: tuple = ()) -> RunResult:
     now = now or datetime.now(timezone.utc)
     out = RunResult(sender=sender.name)
     events = events_between(now - LOOK_BACK, now + LOOK_AHEAD)
     users = db.scalars(
         select(User).join(NotificationPrefs, NotificationPrefs.user_id == User.id)
-        .where(NotificationPrefs.transit_enabled.is_(True), User.consented_at.is_not(None))
+        .where(NotificationPrefs.transit_enabled.is_(True), User.consented_at.is_not(None), *only)
     ).all()
     from ..api.profile_routes import profile_moon  # the one place that works out a Moon sign for a profile
     for user in users:

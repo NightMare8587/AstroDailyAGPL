@@ -4,6 +4,7 @@ Only for people who said yes in the chat, and only on phones that show Dhruv. Th
 is: lock screens are public. The real text is the chat message.
 """
 import logging
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -27,7 +28,7 @@ def followup_push(send: followups.Send, lang: str) -> Push:
 
 
 def run_followups_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
-                       dry_run: bool = False) -> RunResult:
+                       dry_run: bool = False, only: tuple = (), ttl: int | None = None) -> RunResult:
     now = now or datetime.now(timezone.utc)
     out = RunResult(sender=sender.name)
     if not dry_run:
@@ -37,7 +38,7 @@ def run_followups_once(db: Session, sender: Sender, now: datetime | None = None,
     late = timedelta(minutes=max_late_minutes)
     users = db.scalars(select(User).where(User.consented_at.is_not(None), User.id.in_(
         select(DhruvFollowup.user_id).where(DhruvFollowup.status == followups.ACCEPTED,
-                                            DhruvFollowup.event_date <= (now + timedelta(days=1)).date())))).all()
+                                            DhruvFollowup.event_date <= (now + timedelta(days=1)).date())), *only)).all()
     for user in users:
         out.considered += 1
         try:
@@ -56,7 +57,7 @@ def run_followups_once(db: Session, sender: Sender, now: datetime | None = None,
             if not due:
                 out.skipped += 1
             # Built now: the row can be gone by the time a later message of this run is sent.
-            for kind, push in [(s.kind, followup_push(s, user.language)) for s in due]:
+            for kind, push in [(s.kind, replace(followup_push(s, user.language), ttl=ttl)) for s in due]:
                 deliver_reminder(db, sender, out, user, profile, devices, kind, local_now, lambda: push,
                                  legacy_due=False, dry_run=dry_run)
         except Exception as exc:  # one person must not stop the run

@@ -16,6 +16,7 @@ router = APIRouter(prefix="/legal", tags=["legal"], include_in_schema=False)
 SUPPORT_EMAIL = "support@astrodaily.co.in"  # the address on the website; LEGAL_CONTACT_EMAIL overrides it
 LAST_UPDATED = "1 January 2027"
 _UPDATED = {"en": f"Last updated {LAST_UPDATED}", "hi": "अंतिम अपडेट 1 जनवरी 2027"}
+_PRIVACY_UPDATED = {"en": "Last updated 2 January 2027", "hi": "अंतिम अपडेट 2 जनवरी 2027"}  # the privacy page alone
 
 _PAGE = """<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8">
@@ -140,7 +141,8 @@ _PRIVACY_EN = ("Privacy Policy", """
 <li><b>Chat photos:</b> if you attach a photo, it is sent to Google Gemini with your message to write the answer. We do not save the photo itself; the chat keeps only a "[photo]" marker and your text. Do not send photos of documents or people you do not have permission to share.</li>
 <li>On Android, you can ask Dhruv from a notification, and the question and reply are saved in your chat.</li>
 <li><b>Feedback:</b> thumbs up or down on a day's card, and whether it felt accurate.</li>
-<li><b>Reminders:</b> once you allow notifications on your phone, the daily reminder, planet alerts and a few extra tips (birthday, Moon days, a Sunday week preview, a bedtime sound reminder and an evening look at tomorrow, at most one a day) are on by default, and a weekday worship reminder is there if you turn it on, and you can switch them off in the Me tab. The latest messages we sent you are kept for up to 30 days so the bell in the app can show one you missed. We keep your reminder time and your phone's notification token.</li>
+<li><b>Reminders:</b> once you allow notifications on your phone, the daily reminder, planet alerts and a few extra tips (birthday, Moon days, a Sunday week preview, a bedtime sound reminder and an evening look at tomorrow, at most one a day in older app versions) are on by default, and a weekday worship reminder is there if you turn it on, and you can switch them off in the Me tab. In newer app versions these are part of up to six notifications a day, which also bring ideas from the app and the sky; in the Me tab you can choose All, Fewer or Off, and with Off, reminders you asked for (such as worship and fasts) and the trial-ending reminder still come. The latest messages we sent you are kept for up to 30 days so the bell in the app can show one you missed. We keep your reminder time and your phone's notification token.</li>
+<li><b>Notification activity:</b> when you last opened the app, and when you had last opened it on an earlier day; the last time you opened each feature that a notification can be about; and, for each such notification we sent you, which message it was, when you tapped it and when the screen it points to opened. We use this to choose what to send you and how often.</li>
 <li><b>Subscription:</b> your plan, when it ends, whether it renews, and the store's purchase or subscription id. Google Play takes the payment; we never see or hold your card or bank details.</li>
 <li><b>Offers:</b> We keep when you last opened the Premium page and use that and your Dhruv usage to decide when to send occasional Premium offers. You can turn them off with the Offers switch in Me.</li>
 <li><b>Consent:</b> which version of these terms you agreed to, and when.</li>
@@ -194,7 +196,8 @@ _PRIVACY_HI = ("गोपनीयता नीति", """
 <li><b>चैट फ़ोटो:</b> यदि आप कोई फ़ोटो जोड़ते हैं, तो वह जवाब लिखने के लिए आपके संदेश के साथ Google Gemini को भेजी जाती है। हम फ़ोटो अपने पास नहीं रखते; चैट में केवल "[photo]" का निशान और आपका टेक्स्ट रहता है। दस्तावेज़ों या ऐसे लोगों की फ़ोटो न भेजें जिन्हें साझा करने की अनुमति आपके पास नहीं है।</li>
 <li>Android पर, आप नोटिफ़िकेशन से ध्रुव से पूछ सकते हैं, और सवाल व जवाब आपकी चैट में सहेजे जाते हैं।</li>
 <li><b>प्रतिक्रिया:</b> किसी दिन के कार्ड पर पसंद या नापसंद, और वह सटीक लगा या नहीं।</li>
-<li><b>रिमाइंडर:</b> जब आप अपने फ़ोन पर नोटिफ़िकेशन की अनुमति देते हैं, तो दैनिक रिमाइंडर, ग्रह अलर्ट और कुछ अतिरिक्त सुझाव (जन्मदिन, चंद्रमा के खास दिन, रविवार को आने वाले हफ़्ते की झलक, सोते समय ध्वनि की याद और शाम को कल पर एक नज़र, दिन में अधिकतम एक) डिफ़ॉल्ट रूप से चालू रहते हैं। हफ़्ते के दिन के हिसाब से उपासना का रिमाइंडर भी है, जो आपके चालू करने पर ही आता है। आप इन्हें Me टैब में बंद कर सकते हैं। हमने आपको जो हाल के संदेश भेजे हैं, वे अधिकतम 30 दिन तक रखे जाते हैं, ताकि कोई संदेश छूट जाए तो ऐप की घंटी में दिख सके। हम आपका रिमाइंडर समय और आपके फ़ोन का नोटिफ़िकेशन टोकन रखते हैं।</li>
+<li><b>रिमाइंडर:</b> जब आप अपने फ़ोन पर नोटिफ़िकेशन की अनुमति देते हैं, तो दैनिक रिमाइंडर, ग्रह अलर्ट और कुछ अतिरिक्त सुझाव (जन्मदिन, चंद्रमा के खास दिन, रविवार को आने वाले हफ़्ते की झलक, सोते समय ध्वनि की याद और शाम को कल पर एक नज़र, पुराने ऐप वर्शन में दिन में अधिकतम एक) डिफ़ॉल्ट रूप से चालू रहते हैं। हफ़्ते के दिन के हिसाब से उपासना का रिमाइंडर भी है, जो आपके चालू करने पर ही आता है। आप इन्हें Me टैब में बंद कर सकते हैं। नए ऐप वर्शन में ये दिन के अधिकतम छह नोटिफ़िकेशन का हिस्सा होते हैं, जिनमें ऐप और आकाश से जुड़े सुझाव भी आते हैं; Me टैब में आप सभी, कम या बंद चुन सकते हैं, और बंद चुनने पर भी आपके माँगे हुए रिमाइंडर (जैसे उपासना और व्रत) और ट्रायल ख़त्म होने का रिमाइंडर आते हैं। हमने आपको जो हाल के संदेश भेजे हैं, वे अधिकतम 30 दिन तक रखे जाते हैं, ताकि कोई संदेश छूट जाए तो ऐप की घंटी में दिख सके। हम आपका रिमाइंडर समय और आपके फ़ोन का नोटिफ़िकेशन टोकन रखते हैं।</li>
+<li><b>नोटिफ़िकेशन से जुड़ी गतिविधि:</b> आपने ऐप आख़िरी बार कब खोला, और उससे पहले के किसी दिन आख़िरी बार कब खोला था; जिन सुविधाओं के बारे में नोटिफ़िकेशन आ सकता है, उनमें से हर एक आपने आख़िरी बार कब खोली; और हमारे भेजे ऐसे हर नोटिफ़िकेशन के लिए वह कौन-सा संदेश था, आपने उसे कब टैप किया और उससे जुड़ी स्क्रीन कब खुली। इससे हम तय करते हैं कि आपको क्या भेजें और कितनी बार।</li>
 <li><b>सदस्यता:</b> आपकी योजना, वह कब समाप्त होती है, क्या वह नवीनीकृत होती है, और स्टोर की खरीद या सदस्यता आईडी। भुगतान Google Play लेता है; हम आपके कार्ड या बैंक का विवरण न देखते हैं, न रखते हैं।</li>
 <li><b>ऑफ़र:</b> हम रखते हैं कि आपने प्रीमियम पेज आख़िरी बार कब खोला, और उसी तथा अपने ध्रुव उपयोग के आधार पर तय करते हैं कि कभी-कभार प्रीमियम ऑफ़र कब भेजने हैं। आप उन्हें Me में ऑफ़र स्विच से बंद कर सकते हैं।</li>
 <li><b>सहमति:</b> आपने इन शर्तों के किस संस्करण पर सहमति दी, और कब।</li>
@@ -242,11 +245,11 @@ _TERMS = {"en": _TERMS_EN, "hi": _TERMS_HI}
 _PRIVACY = {"en": _PRIVACY_EN, "hi": _PRIVACY_HI}
 
 
-def _page(pages: dict[str, tuple[str, str]], lang: str) -> HTMLResponse:
+def _page(pages: dict[str, tuple[str, str]], lang: str, updated: dict[str, str] = _UPDATED) -> HTMLResponse:
     lang = "hi" if lang == "hi" else "en"  # anything else reads the English page, as before
     title, body = pages[lang]
     email = escape(get_settings().legal_contact_email or SUPPORT_EMAIL)
-    return HTMLResponse(_PAGE.format(lang=lang, title=title, updated=_UPDATED[lang], body=body.replace("{email}", email)),
+    return HTMLResponse(_PAGE.format(lang=lang, title=title, updated=updated[lang], body=body.replace("{email}", email)),
                         headers={"Cache-Control": "public, max-age=300"})
 
 
@@ -257,4 +260,4 @@ def terms(lang: str = "en") -> HTMLResponse:
 
 @router.get("/privacy")
 def privacy(lang: str = "en") -> HTMLResponse:
-    return _page(_PRIVACY, lang)
+    return _page(_PRIVACY, lang, _PRIVACY_UPDATED)

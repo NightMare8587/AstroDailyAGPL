@@ -184,7 +184,7 @@ def _chat_push(db: Session, user: User, profile: BirthProfile, row: Notification
     return Push(dhruv.TITLE, body, {
         **push.data, "dhruv": "1", "title": dhruv.TITLE, "body": body,
         "click_action": "dhruv", "conversation_id": str(message.conversation_id),
-    }, data_only=True)
+    }, data_only=True, ttl=push.ttl)
 
 
 def deliver_reminder(db: Session, sender: Sender, out: RunResult, user: User, profile: BirthProfile,
@@ -267,13 +267,14 @@ def deliver_reminder(db: Session, sender: Sender, out: RunResult, user: User, pr
 
 
 def run_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None = None,
-             max_late_minutes: int = 180, dry_run: bool = False) -> RunResult:
-    """dry_run: work out and count what would be sent, writing nothing and sending nothing."""
+             max_late_minutes: int = 180, dry_run: bool = False, only: tuple = ()) -> RunResult:
+    """``only``: extra SQL conditions on User (which accounts this run is for; see notify/plan.py).
+    dry_run: work out and count what would be sent, writing nothing and sending nothing."""
     now = now or datetime.now(timezone.utc)
     out = RunResult(sender=sender.name)
     users = db.scalars(
         select(User).join(NotificationPrefs, NotificationPrefs.user_id == User.id)
-        .where(NotificationPrefs.daily_enabled.is_(True), User.consented_at.is_not(None))
+        .where(NotificationPrefs.daily_enabled.is_(True), User.consented_at.is_not(None), *only)
     ).all()
     for user in users:
         out.considered += 1

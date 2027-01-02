@@ -173,7 +173,7 @@ def _record_delivery(db: Session, user: User, row: NotificationLog, push: Push, 
 
 
 def run_offers_once(db: Session, sender: Sender, now: datetime | None = None,
-                    max_late_minutes: int = 180, dry_run: bool = False) -> RunResult:
+                    max_late_minutes: int = 180, dry_run: bool = False, only: tuple = ()) -> RunResult:
     settings = get_settings()
     out = RunResult(sender=sender.name)
     if not settings.offers_live:
@@ -183,7 +183,7 @@ def run_offers_once(db: Session, sender: Sender, now: datetime | None = None,
     user_ids = db.scalars(select(User.id).outerjoin(NotificationPrefs).where(
         User.consented_at.is_not(None), or_(NotificationPrefs.offers_enabled.is_(True),
                                             NotificationPrefs.user_id.is_(None)),
-        User.devices.any(DeviceToken.disabled_at.is_(None)))).all()
+        User.devices.any(DeviceToken.disabled_at.is_(None)), *only)).all()
     for user_id in user_ids:
         out.considered += 1
         try:

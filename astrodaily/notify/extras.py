@@ -276,12 +276,12 @@ def _profile_moon(profile: BirthProfile) -> int | None:
 
 
 def run_extras_once(db: Session, sender: Sender, catalog: Catalog, now: datetime | None = None,
-                    max_late_minutes: int = 180, dry_run: bool = False) -> RunResult:
+                    max_late_minutes: int = 180, dry_run: bool = False, only: tuple = ()) -> RunResult:
     now = now or datetime.now(timezone.utc)
     out = RunResult(sender=sender.name)
     users = db.scalars(
         select(User).join(NotificationPrefs, NotificationPrefs.user_id == User.id)
-        .where(NotificationPrefs.extras_enabled.is_(True), User.consented_at.is_not(None))
+        .where(NotificationPrefs.extras_enabled.is_(True), User.consented_at.is_not(None), *only)
     ).all()
     # who has had an extra on which local date (one lookup for everyone); a failed one with attempts left can retry
     window = (now.date() - timedelta(days=2), now.date() + timedelta(days=2))

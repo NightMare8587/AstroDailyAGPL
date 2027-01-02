@@ -18,7 +18,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..calc import moonsign
 from ..horoscope import daily_text, love_reading, match_summary, planet_cards
-from ..models import BirthProfile, Place, User
+from ..models import BirthProfile, NotificationLog, Place, User
 from ..ratelimit import limit
 from .birth import Location, approximate_label, check_date, place_label as _place_label, resolve_location
 from .kundli_routes import KundliOut, build_kundli
@@ -279,6 +279,13 @@ class SubscriptionExport(BaseModel):
     created_at: datetime
 
 
+class PlanMessageExport(BaseModel):
+    date: date_type  # the day it was for, where the person is
+    message: str | None  # which of the daily plan's texts
+    tapped_at: datetime | None
+    opened_at: datetime | None  # when the screen it points to opened
+
+
 class NotificationExport(BaseModel):
     daily_enabled: bool
     daily_time: str
@@ -288,6 +295,11 @@ class NotificationExport(BaseModel):
     dhruv_frequency: str = "daily"
     offers_enabled: bool = True
     fasts: list[str] = []
+    push_level: str | None = None
+    app_opened_at: datetime | None = None
+    app_opened_before: datetime | None = None  # the last opening of an earlier day
+    sent: list[PlanMessageExport] = []  # the daily plan's messages
+    features_opened: dict[str, datetime] = {}  # the last time each feature was opened
     devices: list[DeviceExport]
 
 
@@ -375,7 +387,7 @@ class ExportOut(BaseModel):
 
 
 @export_router.get("/export", response_model=ExportOut)
-def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
+def export_my_data(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ExportOut:
     """Everything we hold about the signed-in user, in one response."""
     d = user.decision_answer
     return ExportOut(account=UserOut.from_user(user), consented_at=user.consented_at,
@@ -384,7 +396,7 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                      horoscope_feedback=[FeedbackExport(subject=f.subject, date=f.local_date, rating=f.rating,
                                                         felt_accurate=f.felt_accurate, created_at=f.created_at)
                                          for f in user.feedback],
-                     notifications=_notifications_export(user),
+                     notifications=_notifications_export(user, db),
                      subscriptions=[SubscriptionExport(product_id=s.product_id, source=s.source, expires_at=s.expires_at,
                                                        auto_renewing=s.auto_renewing, trial=s.trial,
                                                        trial_end_reminder_claimed_at=s.trial_end_reminder_claimed_at,
@@ -410,9 +422,13 @@ def export_my_data(user: User = Depends(get_current_user)) -> ExportOut:
                                                      status=f.status, created_at=f.created_at) for f in user.followups])
 
 
-def _notifications_export(user: User) -> NotificationExport | None:
+def _notifications_export(user: User, db: Session) -> NotificationExport | None:
+    from ..notify.plan import PREFIX  # here: plan imports the API, which imports this module
     p = user.notification_prefs
-    if p is None and not user.devices:
+    sent = db.scalars(select(NotificationLog).where(
+        NotificationLog.user_id == user.id, NotificationLog.kind.startswith(PREFIX), NotificationLog.status == "sent")
+        .order_by(NotificationLog.local_date, NotificationLog.id)).all()
+    if p is None and not user.devices and user.app_opened_at is None and not user.feature_opens and not sent:
         return None
     # Push tokens are credentials for a phone, so the export lists devices without the token itself.
     from ..calc.fasts import normalize_fast_kinds
@@ -425,5 +441,11 @@ def _notifications_export(user: User) -> NotificationExport | None:
         offers_enabled=p.offers_enabled if p else True,
         dhruv_frequency=p.dhruv_frequency if p else "daily",
         fasts=normalize_fast_kinds(p.fasts if p else ""),
+        push_level=p.push_level if p else None,
+        app_opened_at=user.app_opened_at,
+        app_opened_before=user.app_opened_before,
+        sent=[PlanMessageExport(date=n.local_date, message=n.template, tapped_at=n.tapped_at, opened_at=n.opened_at)
+              for n in sent],
+        features_opened={o.feature: o.opened_at for o in user.feature_opens},
         devices=[DeviceExport(platform=d.platform, created_at=d.created_at, last_seen_at=d.last_seen_at,
                               active=d.disabled_at is None) for d in user.devices])

@@ -92,6 +92,7 @@ def run_fasts_once(
     now: datetime | None = None,
     max_late_minutes: int = 180,
     dry_run: bool = False,
+    only: tuple = (),
 ) -> RunResult:
     """Send evening-before fast reminders due now."""
     now = now or datetime.now(timezone.utc)
@@ -103,6 +104,7 @@ def run_fasts_once(
             NotificationPrefs.extras_enabled.is_(True),
             NotificationPrefs.fasts != "",
             User.consented_at.is_not(None),
+            *only,
         )
     ).all()
     max_late = timedelta(minutes=max_late_minutes)

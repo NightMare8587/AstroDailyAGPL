@@ -6,13 +6,15 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, StrictBool
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..auth.deps import get_current_user
 from ..calc.fasts import normalize_fast_kinds
 from ..config import get_settings
 from ..db import get_db
-from ..models import DeviceToken, InboxMessage, NotificationPrefs, User, utcnow
+from ..models import DeviceToken, InboxMessage, NotificationLog, NotificationPrefs, User, utcnow
+from ..notify import plan
 from ..ratelimit import limit
 from .profile_routes import require_consent
 
@@ -26,6 +28,7 @@ class DeviceIn(BaseModel):
     token: str = Field(min_length=20, max_length=4096, description="The FCM registration token")
     platform: Literal["android", "ios", "web"]
     dhruv: StrictBool = False
+    plan: int = Field(default=0, ge=0, le=100, description="1: this app can open everything the daily plan sends")
 
 
 class DeviceOut(BaseModel):
@@ -45,6 +48,8 @@ class PrefsIn(BaseModel):
     offers_enabled: bool | None = None
     dhruv_frequency: Literal["daily", "important", "off"] | None = Field(
         default=None, description="How often Dhruv may start a chat")
+    push_level: Literal["all", "fewer", "off"] | None = Field(
+        default=None, description="The daily plan: all, fewer (2 a day) or off")
 
 
 class PrefsOut(BaseModel):
@@ -60,6 +65,18 @@ class PrefsOut(BaseModel):
     devices: list[DeviceOut]
     # Messages need a birth profile (the card is personal) and at least one active device.
     ready_to_send: bool
+    plan: bool = False  # the server's daily plan is on
+    push_level: str | None = None  # all | fewer | off; null while someone is still on Dhruv's "important only"
+    notified_today: list[str] = []  # the features already notified today (the app's bubble leaves them out)
+
+
+class ActivityIn(BaseModel):
+    opened: StrictBool = False
+    features: list[str] = Field(default_factory=list, max_length=40)
+
+
+class TappedIn(BaseModel):
+    opened: StrictBool = False  # the screen the message named was reached
 
 
 def _device_out(d: DeviceToken) -> DeviceOut:
@@ -77,7 +94,7 @@ def _ensure_prefs(user: User) -> NotificationPrefs:
     return p
 
 
-def _prefs_out(user: User) -> PrefsOut:
+def _prefs_out(user: User, db: Session | None = None) -> PrefsOut:
     p = user.notification_prefs
     enabled = p.daily_enabled if p else True  # no row yet: the defaults
     transit = p.transit_enabled if p else True
@@ -89,14 +106,18 @@ def _prefs_out(user: User) -> PrefsOut:
         offers_enabled=p.offers_enabled if p else True,
         dhruv_frequency=p.dhruv_frequency if p else "daily",
         fasts=normalize_fast_kinds(p.fasts if p else ""),
+        plan=get_settings().notify_plan_enabled,
+        push_level=plan.chosen_level(p),
+        notified_today=plan.notified_today(db, user, utcnow())
+        if db is not None and get_settings().notify_plan_enabled else [],
         devices=[_device_out(d) for d in user.devices],
         ready_to_send=bool((enabled or transit or extras or worship) and user.profiles and any(d.disabled_at is None for d in user.devices)),
     )
 
 
 @router.get("/notifications", response_model=PrefsOut)
-def get_notifications(user: User = Depends(get_current_user)) -> PrefsOut:
-    return _prefs_out(user)
+def get_notifications(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> PrefsOut:
+    return _prefs_out(user, db)
 
 
 @router.put("/notifications", response_model=PrefsOut)
@@ -116,10 +137,43 @@ def set_notifications(body: PrefsIn, user: User = Depends(require_consent),
         p.offers_enabled = body.offers_enabled
     if body.dhruv_frequency is not None:
         p.dhruv_frequency = body.dhruv_frequency
+    if body.push_level is not None:
+        p.push_level = body.push_level
+        # the same wish for the messages from before the plan, should it be switched off
+        p.dhruv_frequency = "off" if body.push_level == "off" else "daily"
     if body.daily_time is not None:
         p.daily_time = body.daily_time.replace(second=0, microsecond=0, tzinfo=None)
     db.commit()
-    return _prefs_out(user)
+    return _prefs_out(user, db)
+
+
+@router.post("/app-activity", status_code=204)
+def app_activity(body: ActivityIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> None:
+    """The app was opened, or features in it were. Times and feature names only, used to pick what is sent."""
+    now = utcnow()
+    if body.opened:
+        plan.record_open(user, now)
+    plan.record_features(db, user, body.features, now)
+    try:
+        db.commit()
+    except IntegrityError:  # two reports of the same new feature at once: the other one saved it
+        db.rollback()
+
+
+@router.post("/notifications/{log_id}/tapped", status_code=204)
+def notification_tapped(log_id: int, body: TappedIn, user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)) -> None:
+    row = db.get(NotificationLog, log_id)
+    if row is None or row.user_id != user.id or not row.kind.startswith(plan.PREFIX):
+        raise HTTPException(status_code=404, detail="Notification not found")
+    now = utcnow()
+    row.tapped_at = row.tapped_at or now
+    if body.opened:
+        row.opened_at = row.opened_at or now
+        feature = plan.feature_of(row.template)
+        if feature:
+            plan.record_features(db, user, [feature], now)
+    db.commit()
 
 
 @router.post("/paywall-seen", status_code=204)
@@ -148,6 +202,7 @@ def register_device(body: DeviceIn, user: User = Depends(require_consent),
         existing.disabled_at = None
         existing.last_seen_at = utcnow()
     existing.dhruv = body.dhruv
+    existing.plan = body.plan
     _ensure_prefs(user)  # a phone that can receive messages has settings, on by default, that the person can change
     db.commit()
     return _device_out(existing)

@@ -21,6 +21,8 @@ class Push:
     dhruv: Line | None = None  # what Dhruv writes in the chat, for devices that show him (see dhruv_texts.py)
     data_only: bool = False
     private: bool = False  # the notification shows ``body``; only the chat has Dhruv's text
+    channel: str = "daily"  # the Android notification channel
+    ttl: int | None = None  # seconds the push service may keep it for a phone that is offline; None: its own default
 
 
 class Sender(Protocol):
@@ -65,9 +67,11 @@ class FcmSender:
             "data": push.data,
             "android": {"priority": "high"},
         }
+        if push.ttl is not None:
+            message["android"]["ttl"] = f"{push.ttl}s"
         if not push.data_only:
             message["notification"] = {"title": push.title, "body": push.body}
-            message["android"]["notification"] = {"channel_id": "daily"}
+            message["android"]["notification"] = {"channel_id": push.channel}
         body = {"message": message}
         try:
             r = self._session.post(

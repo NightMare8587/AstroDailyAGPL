@@ -42,12 +42,12 @@ def worship_push(weekday: int, lang: str) -> Push:
 
 
 def run_worship_once(db: Session, sender: Sender, now: datetime | None = None, max_late_minutes: int = 180,
-                     dry_run: bool = False) -> RunResult:
+                     dry_run: bool = False, only: tuple = ()) -> RunResult:
     now = now or datetime.now(timezone.utc)
     out = RunResult(sender=sender.name)
     users = db.scalars(
         select(User).join(NotificationPrefs, NotificationPrefs.user_id == User.id)
-        .where(NotificationPrefs.worship_enabled.is_(True), User.consented_at.is_not(None))
+        .where(NotificationPrefs.worship_enabled.is_(True), User.consented_at.is_not(None), *only)
     ).all()
     for user in users:
         out.considered += 1

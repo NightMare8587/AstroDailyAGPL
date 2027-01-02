@@ -34,6 +34,9 @@ class User(Base):
     consented_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The last time the app was opened, and the last opening on an earlier day (see notify/plan.py, the quiet rule).
+    app_opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    app_opened_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     paywall_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     offers_paused_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Widget and notification ask tokens issued before this moment are refused (set on sign-out).
@@ -81,6 +84,7 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan", order_by="ChatReport.created_at"
     )
     subscriptions: Mapped[list["Subscription"]] = relationship(cascade="all, delete-orphan")
+    feature_opens: Mapped[list["FeatureOpen"]] = relationship(cascade="all, delete-orphan")
     followups: Mapped[list["DhruvFollowup"]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="DhruvFollowup.event_date")
     decision_answer: Mapped["DecisionAnswer | None"] = relationship(
@@ -264,6 +268,8 @@ class DeviceToken(Base):
     token: Mapped[str] = mapped_column(String(4096), unique=True)
     platform: Mapped[str] = mapped_column(String(8))  # android, ios or web
     dhruv: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # 0: an app from before the daily notification plan. 1: it can open every target the plan sends (notify/plan.py).
+    plan: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -289,6 +295,8 @@ class NotificationPrefs(Base):
     offers_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # how often Dhruv may start a chat: daily | important | off (see notify/dispatch.py)
     dhruv_frequency: Mapped[str] = mapped_column(String(10), default="daily", server_default="daily")
+    # The plan's setting: all | fewer | off. Null until the person chooses; then dhruv_frequency decides (plan.level_of).
+    push_level: Mapped[str | None] = mapped_column(String(8), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship(back_populates="notification_prefs")
@@ -326,8 +334,20 @@ class NotificationLog(Base):
     replied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     free_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # its one free reply was taken
     chip_reply: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Plan messages only: the notification was tapped, and the feature it named was then opened.
+    tapped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class FeatureOpen(Base):
+    """The last time the person opened each feature, so the plan can put never-opened ones first. An id and a time only."""
+    __tablename__ = "feature_opens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    feature: Mapped[str] = mapped_column(String(16), primary_key=True)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Subscription(Base):

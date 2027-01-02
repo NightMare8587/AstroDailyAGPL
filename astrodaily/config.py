@@ -74,6 +74,10 @@ class Settings(BaseSettings):
     admin_api_key: str | None = None
     # Longest a daily message may be late (cron down, restarts) before the day is skipped, in minutes.
     notify_max_late_minutes: int = 180
+    # The daily notification plan (docs/notifications.md): up to NOTIFY_PLAN_DAILY messages a day, for apps that can open
+    # them. Off: everything behaves as before. Set both on the API service and on the cron.
+    notify_plan_enabled: bool = False
+    notify_plan_daily: int = 6
     offers_live: bool = False  # turn on after the app has the Offers switch
     offer_trial_live: bool = False  # turn on after Google Play makes the trial available
 
@@ -187,6 +191,28 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_is_off(cls, v: object) -> object:
         return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("notify_plan_enabled", mode="before")
+    @classmethod
+    def _plan_on_or_off(cls, v: object) -> bool:
+        text = str(v).strip(_AROUND).lower()
+        if text in ("1", "true", "yes", "on"):
+            return True
+        if text not in ("", "0", "false", "no", "off", "none"):
+            _log.warning("NOTIFY_PLAN_ENABLED is not true or false, so it is off")
+        return False
+
+    # A typo must not give more than was meant: anything that is not 0 to 6 sends the "Fewer" number.
+    @field_validator("notify_plan_daily", mode="before")
+    @classmethod
+    def _daily_number(cls, v: object) -> int:
+        if v is None or not str(v).strip():
+            return 6
+        number = _whole_number(str(v))
+        if number is None or number > 6:
+            _log.warning("NOTIFY_PLAN_DAILY is not a number from 0 to 6, so it is 2")
+            return 2
+        return number
 
     # A mistake in one of these must only switch it off, never stop the server from starting.
     @field_validator("update_soft_below", "update_hard_below", mode="before")

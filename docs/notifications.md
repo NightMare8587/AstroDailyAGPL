@@ -119,6 +119,47 @@ unread count; `POST /v1/me/inbox/read` marks all read. Deleted with the account.
 Lock screens are public: the message holds one suggestion line and a time window, no name, no birth details. The
 data payload is only `type`, `date`, `score`. The log keeps no message text.
 
+## The daily plan
+Up to six messages a day in six places (`notify/plan.py`; texts `notify/plan_texts.py`, sky positions
+`notify/plan_sky.py`). Off unless `NOTIFY_PLAN_ENABLED=true`, set on the API **and** the cron. Off: nothing here runs and
+every other module sends as described above.
+
+**Who gets it.** An account with at least one active phone registered with `plan: 1` (app build 28 on). Older apps cannot
+open every target, have no All/Fewer/Off setting or the new channels, and do not report being opened, so their accounts
+keep exactly the old messages. A plan account is left out of the daily, transit, extra, fast, worship and offer runs, and
+its older phones get no pushes.
+
+| Place | Local time | Pool | Takes the place first | Channel |
+|---|---|---|---|---|
+| m1 | 07:30 or their time (07:00 to 21:00) | planet card; "Your day ahead" without a birth time | | morning |
+| m2 | 10:00 | colour, food, travel, haircut, your day, Rahu Kaal, horoscope, best time | trial ends, dasha, planet change, Moon day, birthday; worship at 07:00 | morning |
+| e1 | 17:00 | check a date, love match, fasts, calendar, love reading, good timings | Sunday: the week | evening |
+| e2 | 18:45 | yogas, dasha, chart, ask Dhruv | fast reminder 19:00, Dhruv follow-up, offer | evening |
+| n1 | 20:15, or 45 minutes after a later sunset | 3D sky | | night |
+| n2 | 21:45 | sounds, tomorrow, next sky events | | night |
+
+- Nothing from 22:00 to 07:00. A message over 45 minutes late is dropped. A push lives one hour, never past 22:00.
+- At least 90 minutes apart (60 for n2 after a sky message that had to wait). Worship, fasts and trial end ignore gaps.
+- Daily number `NOTIFY_PLAN_DAILY` (6). Places close in the order n2, m2, e2, e1, n1, m1.
+- Worship, fast reminders, trial end: always sent, each uses a place. Worship takes the 10:00 place, so on a day that also
+  has a 10:00 event the event still goes and the count drops the last pool message.
+- Offers: free accounts, 18:45 only, at most one in 7 days. The old week offer is not sent (Sunday 17:00 replaces it).
+- Days without opening the app (full days): 0-1 six, 2-3 four, 4-6 two, 7-29 Sunday 17:00 only, 30+ none.
+- Setting `push_level`: all, fewer (2), off (only worship, fasts, trial end). Someone who had chosen Dhruv "off" is off;
+  "important" gets at most a life period, planet change or birthday until they choose again. The older per-kind switches
+  still count: `daily_enabled` is 07:30, `extras_enabled` the other pool places, `transit_enabled` planet changes.
+- A text goes out only when it is true at that moment and the account can read what the tap opens. Repeats: same text 14
+  days, same feature one full day (not planets or sky); a feature ignored three times rests 14 days.
+- One `notification_log` row per person, place and day (`p:<place>`, template = text number), claimed before sending.
+
+API for the app: `GET /notifications` adds `plan`, `push_level`, `notified_today`; `PUT` takes `push_level`;
+`POST /app-activity {opened, features}`; `POST /notifications/{nid}/tapped {opened}` (`nid` and `text` are in the push data).
+
+Recorded, without personal data: text sent (`template`), `tapped_at`, `opened_at` (the screen was reached), the time
+each feature was last opened (`feature_opens`), the time the app was last opened. All are in the export and go with the account. The privacy page (and the website's) names these records.
+
+Deploy: run migration 0037 (adds only), deploy, then set the two variables when build 28 is out.
+
 ## To go live (needs you)
 1. Create a Firebase project and a service account with the Cloud Messaging role; set its JSON as
    `FCM_SERVICE_ACCOUNT_JSON` on Railway. Until then the run only logs.
@@ -127,4 +168,4 @@ data payload is only `type`, `date`, `score`. The log keeps no message text.
 3. The Flutter app registers its token after login and consent (`POST /v1/me/devices`).
 
 ## Not built yet
-Quiet hours for legacy reminders, a switch for each extra kind, and delivery metrics.
+Quiet hours for legacy reminders, a switch for each extra kind, and delivery metrics for legacy messages.

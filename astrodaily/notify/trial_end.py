@@ -1,5 +1,6 @@
 """A service reminder for a Google Play trial that is about to renew."""
 import logging
+from dataclasses import replace
 from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -11,9 +12,10 @@ from ..billing.google_play import GoogleVerifier
 from ..billing.service import aware
 from ..billing.verify import InvalidPurchase
 from ..config import get_settings
-from ..models import DeviceToken, Subscription, User, primary_profile, utcnow
+from ..models import DeviceToken, NotificationLog, Subscription, User, primary_profile, utcnow
 from .dispatch import RunResult
 from .inbox import record as record_inbox
+from .plan import PLAN_VERSION, PREFIX, claim, time_to_live
 from .sender import Push, Sender
 
 log = logging.getLogger("astrodaily.notify")
@@ -53,7 +55,12 @@ def _claim(db: Session, sub_id: int, now: datetime) -> bool:
     return result.rowcount == 1
 
 
-def _deliver(db: Session, sender: Sender, out: RunResult, user: User, devices: list[DeviceToken], push: Push) -> None:
+def on_plan(devices: list[DeviceToken]) -> bool:
+    return get_settings().notify_plan_enabled and any(d.plan >= PLAN_VERSION for d in devices)
+
+
+def _deliver(db: Session, sender: Sender, out: RunResult, user: User, devices: list[DeviceToken], push: Push,
+             sent_at: datetime) -> None:
     ok = False
     for device in devices:
         try:
@@ -67,6 +74,13 @@ def _deliver(db: Session, sender: Sender, out: RunResult, user: User, devices: l
             log.warning("trial reminder push failed: %s", type(exc).__name__)
     if ok and db.get(User, user.id) is not None:
         record_inbox(db, user, push)
+        if on_plan(devices):  # it is one of the day's six
+            zone = ZoneInfo((user.home_place or primary_profile(user)).timezone) if (
+                user.home_place or primary_profile(user)) else ZoneInfo("Asia/Kolkata")
+            claim(db, user, sent_at.astimezone(zone).date(), PREFIX + "trial", "trial", sent_at)
+            db.execute(update(NotificationLog).where(
+                NotificationLog.user_id == user.id, NotificationLog.kind == PREFIX + "trial",
+                NotificationLog.status == "sending").values(status="sent"))
     db.commit()
     out.sent += ok
     out.failed += not ok
@@ -111,7 +125,9 @@ def run_trial_end_once(db: Session, sender: Sender, now: datetime | None = None,
             if dry_run:
                 out.sent += 1
             elif _claim(db, sub_id, checked_at):
-                _deliver(db, sender, out, user, devices, push)
+                if on_plan(devices):
+                    push = replace(push, channel="morning", ttl=time_to_live(local_now))
+                _deliver(db, sender, out, user, devices, push, checked_at)
             else:
                 out.skipped += 1
         except InvalidPurchase:
